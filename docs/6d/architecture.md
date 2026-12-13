@@ -61,11 +61,15 @@ command whose output is recorded in `progress.md` or the sandbox logs.
 - **Cube rendering**: smithay's public GLES API exposes only axis-aligned
   textured quads (`render_texture_from_to`, fixed vertex shader in
   `compile_custom_texture_shader`) — there is no custom-vertex-shader
-  path. True perspective therefore has to be a *fragment-shader* warp
-  (ray-cast per pixel against the cube, sample the face texture) on a
-  fullscreen quad. That is the planned route for M6; until it lands,
-  face switching is an instant camera swap. The 2D fallback, if used,
-  will be labelled as such, never as completed 3D.
+  path. Implemented as a *fragment-shader* warp (`src/shaders/cube_warp.glsl`):
+  each pixel ray-casts a virtual cube and samples the destination
+  face's snapshot texture. Two fullscreen warp elements cover the
+  cube between them; snapshots are GPU textures captured at switch
+  time (no CPU readback), budget-bounded, freed at transition end.
+  Switching queues a pending cube in state; the render loop captures
+  outgoing → performs the switch → captures incoming, then rotates
+  via quaternion slerp between discrete face orientations. Verified
+  live in the nested sandbox at 260 ms and 1000 ms durations.
 
 ## Face semantics (locked decisions)
 

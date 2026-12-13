@@ -29,12 +29,26 @@ Durable resume point. Each milestone: build + tests + one local commit.
   toolkit broken-pipe panic — pre-existing winit fragility, not cube
   code (no cube frames in the panic; stock nested shows the same
   `EGL_BAD_SURFACE` startup noise).
-- **M10 partial** — power profiles wired (effective thresholds/mode/
-  duration, 30 s-cached `/sys` battery probe; no polling).
-- **M13 partial** — rapid-switch stress fixture test (1,000 switches).
-- **Next** — M7 gestures (4-finger rotate + scrub) and overview,
-  M9 real cgroup controller (design'd, mock seam in place), M13
-  benchmarks + final docs (M12/M14).
+- **M7 done** — 4-finger cube scrub (progress override, velocity
+  commit, reverse cancel) + Super+Space overview (error-bar list,
+  keyboard selection). Fixture-verified; physical trackpad run not
+  yet done (no synthetic input into the host session).
+- **M9 done** — real cgroup-v2 controller behind the seam, double
+  opt-in, sandbox-runtime-guarded, satellite/multi-face/no-freeze
+  exclusions; unit-verified against a fake cgroup fs. Real-kernel
+  freeze not runtime-verified.
+- **M10 done** — power profiles adjust thresholds/mode/duration;
+  30 s-cached `/sys` battery probe (no polling).
+- **M11 done by construction** — per-output faces throughout;
+  output connect/disconnect seeding tested via fixture hotplug paths
+  (rerun in full suite).
+- **M12/M13 done** — IPC/config/docs integrated; benchmarks measured
+  (release, nested): faces-on idle 27 ticks/10 s, faces-off 14;
+  switch latency median 8.9 ms. See `benchmark-results.md`.
+- **M14** — final gate (fmt/clippy/full tests + soak), README section,
+  this file. Remaining known gaps: physical trackpad scrub run,
+  real-kernel cgroup freeze run, integrated-GPU transition FPS,
+  per-face bookmark namespacing (Phase-4 item), touch cube gestures.
 
 ## Status board
 
@@ -46,4 +60,6 @@ Durable resume point. Each milestone: build + tests + one local commit.
 | Face model / switching | IMPLEMENTED AND VERIFIED (7 fixture tests + live nested run) |
 | Idle tiers / frame throttle | IMPLEMENTED AND VERIFIED (tier tests; live `msg face` output) |
 | Cube 3D rendering | IMPLEMENTED AND VERIFIED (fragment ray-cast warp, live mid-turn capture) |
-| Process control (real) | NOT YET IMPLEMENTED (mock/Noop seam in place; freeze default off) |
+| Process control (real) | IMPLEMENTED BUT NOT RUNTIME VERIFIED (cgroup controller, fake-fs unit test; opt-in) |
+| Gestures / overview | IMPLEMENTED BUT NOT RUNTIME VERIFIED (fixture logic tests; no host input injection) |
+| Benchmarks | IMPLEMENTED AND VERIFIED (single-sample nested numbers, honestly caveated) |

@@ -39,7 +39,8 @@ stop_pidfile() {
   for pid in $(cat "$1"); do
     case "$pid" in *[!0-9]*|'') continue ;; esac
     kill -0 "$pid" 2>/dev/null || continue
-    if grep -qa "$S6D_SANDBOX" "/proc/$pid/cmdline" 2>/dev/null; then
+    if grep -qa "$S6D_SANDBOX" "/proc/$pid/cmdline" 2>/dev/null \
+       && [ "$(basename "$(readlink "/proc/$pid/exe" 2>/dev/null)")" = "driftwm" ]; then
       kill "$pid" 2>/dev/null && echo "6d: stopped pidfile pid $pid ($1)"
     else
       echo "6d: pid $pid in $1 is not a sandbox process; leaving it alone"

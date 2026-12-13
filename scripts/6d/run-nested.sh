@@ -23,8 +23,14 @@ echo $WRAP_PID > "$PIDFILE"
 # The env wrapper forks: resolve the real compositor pid by its cmdline
 # (sandbox config path is unique) and record that instead.
 for _ in $(seq 1 50); do
-  REAL_PID=$(pgrep -f "$S6D_CONFIG" | head -1 || true)
-  [ -n "$REAL_PID" ] && echo "$REAL_PID" > "$PIDFILE" && break
+  for cand in $(pgrep -f "$S6D_CONFIG" || true); do
+    # Verify by executable, not just cmdline: this script's own parent
+    # shell can contain the config path in its command line.
+    if [ "$(basename "$(readlink "/proc/$cand/exe" 2>/dev/null)")" = "driftwm" ]; then
+      echo "$cand" > "$PIDFILE"
+      break 2
+    fi
+  done
   sleep 0.1
 done
 # Wait briefly for the listening socket line so callers know the display name.

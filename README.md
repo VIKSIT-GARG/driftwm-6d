@@ -591,6 +591,30 @@ supports the `wlr-layer-shell` protocol), just without compositor-specific featu
 - [Just Enough Shell](https://github.com/ORFLEM/just_enough_shell) — minimal QuickShell desktop shell, driftwm-focused
 - [Gallery](https://github.com/malbiruk/driftwm/discussions/143) — community shaders & rices, share your own
 
+## DriftWM-6D (experimental, this branch)
+
+This branch evolves driftwm into **DriftWM-6D**: six labelled cube
+faces, each an independent infinite canvas with its own camera, zoom,
+windows, and focus memory — navigated with perspective 3D cube
+transitions, a four-finger-swipe scrub, and a keyboard overview.
+Hidden faces age through resource tiers (frame-callback stretching,
+opt-in cgroup process control) tuned for laptops.
+
+Everything is off by default (`[faces] enabled = false` restores the
+stock single canvas). Try it sandboxed, nested in your own session:
+
+```bash
+scripts/6d/setup-sandbox.sh   # private HOME/XDG dirs + sandbox config
+scripts/6d/build.sh
+scripts/6d/run-nested.sh      # window on your desktop; close it anytime
+scripts/6d/launch-test-clients.sh alacritty
+scripts/6d/cleanup.sh
+```
+
+Design, status, benchmarks, and known limitations live in
+[`docs/6d/`](docs/6d/). The host session, real config, and the
+original repository are untouched by the sandbox scripts.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
