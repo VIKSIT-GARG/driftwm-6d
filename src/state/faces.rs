@@ -947,45 +947,46 @@ mod tests {
 
     #[test]
     fn cgroup_controller_freezes_and_thaws_only_guarded_pids() {
+        use std::process::{Command, Stdio};
+
         let tmp =
             std::env::temp_dir().join(format!("driftwm6d-cgroup-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let root = tmp.join("driftwm-6d");
         let parent = tmp.clone();
-        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+        let runtime = tmp.to_str().unwrap().to_owned();
+        // /proc reports the process's initial environment. Give the child its
+        // own runtime marker and keep it alive until its stdin is closed.
+        let mut client = Command::new("sh")
+            .args(["-c", "read -r line || :"])
+            .env_clear()
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = client.id();
         let mut ctl = CgroupController::with_root(root.clone(), parent.clone(), runtime);
-        assert_eq!(ctl.name(), "cgroup");
 
-        let me = std::process::id();
-        ctl.apply(ResourceOp::FreezePid(me));
-        assert_eq!(
-            std::fs::read_to_string(root.join("cgroup.procs")).unwrap(),
-            format!("{me}\n")
-        );
-        assert_eq!(
-            std::fs::read_to_string(root.join("cgroup.freeze")).unwrap(),
-            "1"
-        );
+        ctl.apply(ResourceOp::FreezePid(std::process::id()));
+        let rejected_untagged_pid = !root.exists();
 
-        ctl.apply(ResourceOp::ThawPid(me));
-        assert_eq!(
-            std::fs::read_to_string(root.join("cgroup.freeze")).unwrap(),
-            "0"
-        );
-        assert_eq!(
-            std::fs::read_to_string(parent.join("cgroup.procs")).unwrap(),
-            format!("{me}\n")
-        );
+        ctl.apply(ResourceOp::FreezePid(pid));
+        let frozen_procs = std::fs::read_to_string(root.join("cgroup.procs"));
+        let freeze = std::fs::read_to_string(root.join("cgroup.freeze"));
+        ctl.apply(ResourceOp::ThawPid(pid));
+        let thaw = std::fs::read_to_string(root.join("cgroup.freeze"));
+        let restored_procs = std::fs::read_to_string(parent.join("cgroup.procs"));
 
-        // A pid outside this runtime dir (here: a nonexistent one) is
-        // never touched — no procs entry appears for it.
-        ctl.apply(ResourceOp::FreezePid(999_999));
-        assert!(
-            !std::fs::read_to_string(root.join("cgroup.procs"))
-                .unwrap()
-                .contains("999999")
-        );
+        let exited = client.wait();
         let _ = std::fs::remove_dir_all(&tmp);
+
+        assert!(exited.unwrap().success());
+        assert_eq!(ctl.name(), "cgroup");
+        assert!(rejected_untagged_pid);
+        assert_eq!(frozen_procs.unwrap(), format!("{pid}\n"));
+        assert_eq!(freeze.unwrap(), "1");
+        assert_eq!(thaw.unwrap(), "0");
+        assert_eq!(restored_procs.unwrap(), format!("{pid}\n"));
     }
 }
