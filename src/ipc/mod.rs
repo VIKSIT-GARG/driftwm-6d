@@ -22,8 +22,9 @@ pub mod client;
 pub mod protocol;
 
 use self::protocol::{
-    BindingInfo, BindingsInfo, CanvasPoint, Event, OutputInfo, RelaunchCommandInfo, Reply, Request,
-    Response, ScreenshotTarget, StateInfo, WindowSelector, socket_path,
+    BindingInfo, BindingsInfo, CanvasPoint, Event, FaceInfo, FaceOp, OutputInfo,
+    RelaunchCommandInfo, Reply, Request, Response, ScreenshotTarget, StateInfo, WindowSelector,
+    socket_path,
 };
 
 /// Reject a command line longer than this (without a newline) — bounds the
@@ -292,6 +293,7 @@ pub(crate) fn dispatch(request: Request, state: &mut DriftWm) -> Reply {
         } => cmd_relaunch_command(window, &pids, command, label, clear, state),
         Request::Action(spec) => cmd_action(&spec, state),
         Request::Bookmark { name, to, delete } => cmd_bookmark(name, to, delete, state),
+        Request::Face(op) => cmd_face(op, state),
         Request::Screenshot {
             target,
             scale,
@@ -321,7 +323,7 @@ fn is_mutating(request: &Request) -> bool {
             // pick it up. Bare get/list (no `to`, no `delete`) stays a pure query.
             | Request::Bookmark { to: Some(_), .. }
             | Request::Bookmark { delete: true, .. }
-    )
+    ) || matches!(request, Request::Face(op) if !matches!(op, FaceOp::List))
 }
 
 fn cmd_camera(arg: Option<(f64, f64)>, state: &mut DriftWm) -> Reply {
@@ -524,9 +526,14 @@ pub(crate) fn state_info(state: &mut DriftWm) -> StateInfo {
         .space
         .outputs()
         .map(|output| {
-            let (cam, z, active_bookmark) = {
+            let (cam, z, active_bookmark, active_face) = {
                 let os = crate::state::output_state(output);
-                (os.camera, os.zoom, os.active_bookmark.clone())
+                (
+                    os.camera,
+                    os.zoom,
+                    os.active_bookmark.clone(),
+                    os.active_face,
+                )
             };
             let logical = crate::state::output_logical_size(output);
             OutputInfo {
@@ -536,6 +543,7 @@ pub(crate) fn state_info(state: &mut DriftWm) -> StateInfo {
                 size: [logical.w, logical.h],
                 active: active.as_ref() == Some(output),
                 active_bookmark,
+                active_face: active_face.0,
             }
         })
         .collect();
@@ -556,6 +564,8 @@ pub(crate) fn state_info(state: &mut DriftWm) -> StateInfo {
         canvas_layers,
         outputs,
         active_bookmark,
+        faces: face_infos(state),
+        active_face: state.faces_enabled().then(|| state.focused_face().0),
     }
 }
 
@@ -748,6 +758,97 @@ fn cmd_bookmark(
         (Some(name), Some((x, y))) => {
             state.set_bookmark(name, [x, y])?;
             Ok(Response::Bookmark { x, y })
+        }
+    }
+}
+
+/// Face inventory for IPC replies/state (DriftWM-6D). Empty while faces
+/// are disabled, matching the stock single-canvas wire shape.
+fn face_infos(state: &DriftWm) -> Vec<FaceInfo> {
+    if !state.faces_enabled() {
+        return Vec::new();
+    }
+    driftwm::faces::FaceId::ALL
+        .into_iter()
+        .map(|f| {
+            let active_on = state
+                .space
+                .outputs()
+                .filter(|o| state.active_face_of(o) == f)
+                .map(|o| o.name())
+                .collect();
+            FaceInfo {
+                index: f.0,
+                label: state.face_label(f),
+                active_on,
+                windows: state.stage.count_on_face(f),
+                idle_seconds: state.face_age(f).as_secs_f64(),
+                tier: state.face_tier(f).as_str().to_string(),
+            }
+        })
+        .collect()
+}
+
+fn cmd_face(op: FaceOp, state: &mut DriftWm) -> Reply {
+    use driftwm::faces::{CubeDir, PowerProfile};
+    let resolve = |state: &DriftWm, name: &str| {
+        state
+            .resolve_face(name)
+            .ok_or_else(|| format!("no cube face named '{name}' (try 1-6 or a [faces] label)"))
+    };
+    if !state.faces_enabled() && !matches!(op, FaceOp::List) {
+        return Err("[faces] is disabled in config — set [faces] enabled = true".into());
+    }
+    match op {
+        FaceOp::List => Ok(Response::Faces(face_infos(state))),
+        FaceOp::Switch(name) => {
+            let face = resolve(state, &name)?;
+            state.switch_face(face);
+            Ok(Response::Faces(face_infos(state)))
+        }
+        FaceOp::Rotate(dir) => {
+            let dir = match dir.trim().to_ascii_lowercase().as_str() {
+                "right" => CubeDir::YawRight,
+                "left" => CubeDir::YawLeft,
+                "up" => CubeDir::PitchUp,
+                "down" => CubeDir::PitchDown,
+                other => {
+                    return Err(format!(
+                        "rotate: expected right, left, up or down, got '{other}'"
+                    ));
+                }
+            };
+            state.rotate_focused_face(dir);
+            Ok(Response::Faces(face_infos(state)))
+        }
+        FaceOp::MoveFocus { target, follow } => {
+            let face = resolve(state, &target)?;
+            let element = state
+                .focused_element()
+                .ok_or("move-focus face: no focused window")?;
+            state.move_element_to_face(&element, face, follow);
+            Ok(Response::Faces(face_infos(state)))
+        }
+        FaceOp::Rename { face, label } => {
+            let face = resolve(state, &face)?;
+            state.rename_face(face, &label)?;
+            Ok(Response::Faces(face_infos(state)))
+        }
+        FaceOp::Wake(name) => {
+            let face = resolve(state, &name)?;
+            state.wake_face(face);
+            Ok(Response::Faces(face_infos(state)))
+        }
+        FaceOp::ResetCamera(name) => {
+            let face = resolve(state, &name)?;
+            state.reset_face_camera(face);
+            Ok(Response::Faces(face_infos(state)))
+        }
+        FaceOp::SetPower(profile) => {
+            let profile = PowerProfile::parse(&profile)
+                .ok_or_else(|| format!("unknown power profile '{profile}'"))?;
+            state.config.faces.power.profile = profile;
+            Ok(Response::Faces(face_infos(state)))
         }
     }
 }

@@ -14,6 +14,15 @@ pub(super) fn default_bindings(mod_key: ModKey) -> HashMap<KeyCombo, Action> {
         ctrl: true,
         ..m.clone()
     };
+    let m_alt = Modifiers {
+        alt: true,
+        ..m.clone()
+    };
+    let m_alt_shift = Modifiers {
+        alt: true,
+        shift: true,
+        ..m.clone()
+    };
     // The hold modifier follows whatever the user binds `cycle-windows forward`
     // to (see `Config::cycle_hold`); this default matches that binding's default.
     let cyc = Modifiers {
@@ -172,6 +181,129 @@ pub(super) fn default_bindings(mod_key: ModKey) -> HashMap<KeyCombo, Action> {
                 sym: Keysym::from(keysyms::KEY_4),
             },
             Action::SetBookmark("4".into()),
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_1),
+            },
+            Action::GoToFace("1".into()),
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_2),
+            },
+            Action::GoToFace("2".into()),
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_3),
+            },
+            Action::GoToFace("3".into()),
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_4),
+            },
+            Action::GoToFace("4".into()),
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_5),
+            },
+            Action::GoToFace("5".into()),
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_6),
+            },
+            Action::GoToFace("6".into()),
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt_shift.clone(),
+                sym: Keysym::from(keysyms::KEY_1),
+            },
+            Action::MoveToFace {
+                target: "1".into(),
+                follow: false,
+            },
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt_shift.clone(),
+                sym: Keysym::from(keysyms::KEY_2),
+            },
+            Action::MoveToFace {
+                target: "2".into(),
+                follow: false,
+            },
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt_shift.clone(),
+                sym: Keysym::from(keysyms::KEY_3),
+            },
+            Action::MoveToFace {
+                target: "3".into(),
+                follow: false,
+            },
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt_shift.clone(),
+                sym: Keysym::from(keysyms::KEY_4),
+            },
+            Action::MoveToFace {
+                target: "4".into(),
+                follow: false,
+            },
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt_shift.clone(),
+                sym: Keysym::from(keysyms::KEY_5),
+            },
+            Action::MoveToFace {
+                target: "5".into(),
+                follow: false,
+            },
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt_shift.clone(),
+                sym: Keysym::from(keysyms::KEY_6),
+            },
+            Action::MoveToFace {
+                target: "6".into(),
+                follow: false,
+            },
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_Tab),
+            },
+            Action::LastFace,
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_minus),
+            },
+            Action::PrevFace,
+        ),
+        (
+            KeyCombo {
+                modifiers: m_alt.clone(),
+                sym: Keysym::from(keysyms::KEY_equal),
+            },
+            Action::NextFace,
         ),
         (
             KeyCombo {

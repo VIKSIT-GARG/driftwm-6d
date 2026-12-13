@@ -80,6 +80,26 @@ impl fmt::Display for Action {
             Action::GoToBookmark(name) => write!(f, "go-to-bookmark {name}"),
             Action::SetBookmark(name) => write!(f, "set-bookmark {name}"),
             Action::MoveToBookmark(name) => write!(f, "move-to-bookmark {name}"),
+            Action::GoToFace(name) => write!(f, "go-to-face {name}"),
+            Action::NextFace => f.write_str("next-face"),
+            Action::PrevFace => f.write_str("prev-face"),
+            Action::LastFace => f.write_str("last-face"),
+            Action::MoveToFace { target, follow } => {
+                if *follow {
+                    write!(f, "move-to-face {target} follow")
+                } else {
+                    write!(f, "move-to-face {target}")
+                }
+            }
+            Action::RotateCube(dir) => {
+                let name = match dir {
+                    crate::faces::CubeDir::YawRight => "right",
+                    crate::faces::CubeDir::YawLeft => "left",
+                    crate::faces::CubeDir::PitchUp => "up",
+                    crate::faces::CubeDir::PitchDown => "down",
+                };
+                write!(f, "rotate-cube {name}")
+            }
             Action::ZoomIn => f.write_str("zoom-in"),
             Action::ZoomOut => f.write_str("zoom-out"),
             Action::ZoomReset => f.write_str("zoom-reset"),

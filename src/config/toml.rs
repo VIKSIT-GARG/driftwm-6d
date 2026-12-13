@@ -34,6 +34,51 @@ pub(super) struct ConfigFile {
     pub focus_placement: Option<String>,
     pub window_rules: Option<Vec<WindowRuleFile>>,
     pub outputs: Option<Vec<OutputRuleFile>>,
+    #[serde(default)]
+    pub faces: FacesFileConfig,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct FacesFileConfig {
+    pub enabled: Option<bool>,
+    pub names: Option<Vec<String>>,
+    /// 0-based starting face index.
+    pub default: Option<i64>,
+    pub per_output: Option<bool>,
+    pub cube: CubeFileConfig,
+    pub idle: FaceIdleFileConfig,
+    pub power: FacePowerFileConfig,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct CubeFileConfig {
+    pub enabled: Option<bool>,
+    pub mode: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub interactive: Option<bool>,
+    pub perspective: Option<bool>,
+    pub reduced_motion: Option<bool>,
+    pub texture_budget_mb: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct FaceIdleFileConfig {
+    pub enabled: Option<bool>,
+    pub quiet_after_seconds: Option<i64>,
+    pub sleep_after_seconds: Option<i64>,
+    pub deep_sleep_after_seconds: Option<i64>,
+    pub process_management: Option<bool>,
+    pub allow_freeze: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct FacePowerFileConfig {
+    pub profile: Option<String>,
+    pub automatic: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Default)]

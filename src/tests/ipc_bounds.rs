@@ -248,6 +248,9 @@ fn a_restored_session_drops_bookmarks_out_of_bounds() {
         entries: Vec::new(),
         outputs: BTreeMap::new(),
         bookmarks,
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
     };
     session::write(&path, &envelope, false).unwrap();
     // JSON has no infinity, but serde reads an overflowing literal as one.

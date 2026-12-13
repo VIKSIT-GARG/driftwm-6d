@@ -809,6 +809,14 @@ impl ForeignToplevelHandler for DriftWm {
     fn activate(&mut self, wl_surface: WlSurface) {
         let window = self.window_for_surface(&wl_surface);
         if let Some(window) = window {
+            // Cube faces (DriftWM-6D): a taskbar click on a window living
+            // on a hidden face switches to that face first.
+            if self.faces_enabled() {
+                let face = self.face_of_element(&window);
+                if face != self.focused_face() {
+                    self.switch_face(face);
+                }
+            }
             self.activate_window_output_local(&window);
         }
     }
@@ -885,10 +893,22 @@ impl ExtWorkspaceHandler for DriftWm {
     }
 
     fn workspace_activate(&mut self, name: String) {
+        if self.faces_enabled() {
+            // Faces mode: the exported workspaces are the cube faces.
+            match self.resolve_face(&name) {
+                Some(face) => self.switch_face(face),
+                None => tracing::info!("ext-workspace activate: no face '{name}'"),
+            }
+            return;
+        }
         self.execute_action(&driftwm::config::Action::GoToBookmark(name));
     }
 
     fn workspace_create(&mut self, name: String) {
+        if self.faces_enabled() {
+            tracing::info!("ext-workspace create_workspace: faces are structural, ignoring");
+            return;
+        }
         if name.is_empty() {
             tracing::info!("ext-workspace create_workspace: ignoring empty name");
             return;
@@ -902,6 +922,10 @@ impl ExtWorkspaceHandler for DriftWm {
     }
 
     fn workspace_remove(&mut self, name: String) {
+        if self.faces_enabled() {
+            tracing::info!("ext-workspace remove: faces are structural, ignoring");
+            return;
+        }
         if self.bookmarks.remove(&name).is_some() {
             self.session_store_mark_dirty();
             self.mark_all_dirty();

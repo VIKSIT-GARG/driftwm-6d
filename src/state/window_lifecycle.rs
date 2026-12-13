@@ -53,8 +53,41 @@ impl DriftWm {
         pos: impl Into<CanvasLoc>,
         activate: bool,
     ) {
-        let window = window.into();
-        self.stage.map(window.clone(), pos);
+        let window: StageWindow = window.into();
+        let face = if self.stage.contains(&window) {
+            None
+        } else {
+            Some(self.placement_face())
+        };
+        match face {
+            Some(face) => self.stage.map_with_face(window.clone(), pos, face),
+            None => self.stage.map(window.clone(), pos),
+        }
+        if self.faces_enabled() {
+            let face = self.face_of_element(&window);
+            self.touch_face(face);
+        }
+        if activate {
+            self.set_activated_exclusive(&window);
+        }
+    }
+
+    /// `map_window` with an explicit face — for restore paths that know
+    /// the window's face from the session file rather than the view.
+    pub fn map_window_on_face(
+        &mut self,
+        window: impl Into<StageWindow>,
+        pos: impl Into<CanvasLoc>,
+        activate: bool,
+        face: driftwm::faces::FaceId,
+    ) {
+        let window: StageWindow = window.into();
+        if self.stage.contains(&window) {
+            self.stage.map(window.clone(), pos);
+            self.stage.set_face(&window, face);
+        } else {
+            self.stage.map_with_face(window.clone(), pos, face);
+        }
         if activate {
             self.set_activated_exclusive(&window);
         }

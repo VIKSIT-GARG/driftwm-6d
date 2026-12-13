@@ -8,8 +8,8 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use super::protocol::{
-    BindingInfo, BindingsInfo, Event, Reply, Request, Response, ScreenshotTarget, StateInfo,
-    WindowSelector, socket_path,
+    BindingInfo, BindingsInfo, Event, FaceOp, Reply, Request, Response, ScreenshotTarget,
+    StateInfo, WindowSelector, socket_path,
 };
 
 /// `driftwm msg <...>` subcommands. Variants with optional positionals read when
@@ -238,6 +238,39 @@ pub enum Msg {
         /// Delete the named bookmark.
         #[arg(long, requires = "name", conflicts_with_all = ["x", "y"])]
         delete: bool,
+    },
+    /// List the six cube faces, or operate on one (DriftWM-6D).
+    ///
+    /// Faces are referenced by number (`1`..`6`) or `[faces]` label. With
+    /// no option, lists every face with its label, window count, idle age,
+    /// resource tier, and the outputs currently showing it.
+    ///
+    /// `--json` reply: `{"Ok":{"Faces":[{...}]}}`.
+    Face {
+        /// Switch the focused output to this face.
+        #[arg(long, conflicts_with_all = ["rotate", "move_focus", "rename", "wake", "reset_camera", "power"])]
+        switch: Option<String>,
+        /// Quarter-turn the cube: right, left, up or down.
+        #[arg(long, conflicts_with_all = ["move_focus", "rename", "wake", "reset_camera", "power"])]
+        rotate: Option<String>,
+        /// Move the focused window (and its snap cluster) to this face.
+        #[arg(long = "move-focus", conflicts_with_all = ["rename", "wake", "reset_camera", "power"])]
+        move_focus: Option<String>,
+        /// With `--move-focus`: switch the view along with the window.
+        #[arg(long, requires = "move_focus")]
+        follow: bool,
+        /// Rename a face: `msg face --rename 2 Investigations`.
+        #[arg(long, value_name = "FACE_LABEL", num_args = 2, conflicts_with_all = ["wake", "reset_camera", "power"])]
+        rename: Option<Vec<String>>,
+        /// Wake a face (refresh its idle clock, thaw its processes).
+        #[arg(long, conflicts_with_all = ["reset_camera", "power"])]
+        wake: Option<String>,
+        /// Forget the focused output's remembered camera for this face.
+        #[arg(long = "reset-camera", conflicts_with_all = ["power"])]
+        reset_camera: Option<String>,
+        /// Set the runtime power profile.
+        #[arg(long)]
+        power: Option<String>,
     },
     /// Print the active keyboard layout (full XKB name, e.g. `English (US)`).
     ///
@@ -569,6 +602,41 @@ fn to_request(msg: &Msg) -> Result<Request, String> {
                 delete: *delete,
             }
         }
+        Msg::Face {
+            switch,
+            rotate,
+            move_focus,
+            follow,
+            rename,
+            wake,
+            reset_camera,
+            power,
+        } => {
+            let op = if let Some(face) = switch {
+                FaceOp::Switch(face.clone())
+            } else if let Some(dir) = rotate {
+                FaceOp::Rotate(dir.clone())
+            } else if let Some(target) = move_focus {
+                FaceOp::MoveFocus {
+                    target: target.clone(),
+                    follow: *follow,
+                }
+            } else if let Some(pair) = rename {
+                FaceOp::Rename {
+                    face: pair[0].clone(),
+                    label: pair[1].clone(),
+                }
+            } else if let Some(face) = wake {
+                FaceOp::Wake(face.clone())
+            } else if let Some(face) = reset_camera {
+                FaceOp::ResetCamera(face.clone())
+            } else if let Some(profile) = power {
+                FaceOp::SetPower(profile.clone())
+            } else {
+                FaceOp::List
+            };
+            Request::Face(op)
+        }
         Msg::Screenshot {
             target,
             scale,
@@ -756,6 +824,26 @@ fn print_response(out: &mut impl Write, response: Response) -> std::io::Result<(
         Response::Bookmarks(bookmarks) => {
             for (name, [x, y]) in bookmarks {
                 writeln!(out, "{name}: [{x}, {y}]")?;
+            }
+            Ok(())
+        }
+        Response::Faces(faces) => {
+            for f in faces {
+                let on = if f.active_on.is_empty() {
+                    "-".to_string()
+                } else {
+                    f.active_on.join(",")
+                };
+                writeln!(
+                    out,
+                    "{} {} windows={} idle={:.0}s tier={} on={}",
+                    f.index + 1,
+                    f.label,
+                    f.windows,
+                    f.idle_seconds,
+                    f.tier,
+                    on
+                )?;
             }
             Ok(())
         }
@@ -1380,6 +1468,7 @@ mod tests {
             suspended: false,
             mode: WindowMode::Normal,
             pid: None,
+            face: 0,
         }
     }
 
@@ -1421,6 +1510,7 @@ mod tests {
                     size: [1920, 1200],
                     active: true,
                     active_bookmark: None,
+                    active_face: 0,
                 },
                 OutputInfo {
                     name: "HDMI-A-1".into(),
@@ -1429,9 +1519,12 @@ mod tests {
                     size: [1280, 720],
                     active: false,
                     active_bookmark: None,
+                    active_face: 0,
                 },
             ],
             active_bookmark: None,
+            faces: Vec::new(),
+            active_face: None,
         };
         assert_eq!(
             plain_text(Response::State(Box::new(state))),

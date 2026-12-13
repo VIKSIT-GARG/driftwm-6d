@@ -232,9 +232,34 @@ impl DriftWm {
             self.session_store_mark_dirty();
         }
 
+        // Cube faces (DriftWM-6D): a config label change re-asserts over
+        // a runtime rename for that face (the bookmarks seed rule); the
+        // ext-workspace export mode follows `enabled` after the swap.
+        if self.config.faces.names != new_config.faces.names {
+            for i in 0..driftwm::faces::FACE_COUNT {
+                if self.config.faces.names[i] != new_config.faces.names[i] {
+                    self.face_state.label_overrides[i] = None;
+                }
+            }
+        }
+
         let cursor_pan_changed = new_config.edge_pan_cursor != self.config.edge_pan_cursor;
 
         self.config = new_config;
+
+        // Faces disabled at runtime: every output falls back to the front
+        // face (window membership is ignored while disabled anyway, but
+        // the per-output pointers must not strand a hidden face).
+        self.ext_workspace_state.structural = self.config.faces.enabled;
+        if !self.config.faces.enabled {
+            let outputs: Vec<_> = self.space.outputs().cloned().collect();
+            for output in &outputs {
+                let mut os = output_state(output);
+                os.active_face = driftwm::faces::FaceId::FRONT;
+                os.previous_face = None;
+            }
+            self.mark_all_dirty();
+        }
 
         if cursor_pan_changed {
             self.set_cursor_edge_pan(self.config.edge_pan_cursor);

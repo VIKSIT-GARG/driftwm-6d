@@ -65,6 +65,7 @@ driftwm msg --json focus --id 5
 | [`camera`](#driftwm-msg-camera) | Get the camera position, or pan the viewport to `<x> <y>` (canvas point, Y-up) |
 | [`zoom`](#driftwm-msg-zoom) | Get the zoom level, or set it with `<level>` |
 | [`bookmark`](#driftwm-msg-bookmark) | List bookmarks, get or set one by `<name>`, or delete with `--delete` |
+| [`face`](#driftwm-msg-face) | List the six cube faces, or operate on one (DriftWM-6D) |
 | [`layout`](#driftwm-msg-layout) | Print the active keyboard layout (full XKB name, e.g. `English (US)`) |
 | [`cursor`](#driftwm-msg-cursor) | Print the pointer position in the global output layout (logical pixels, Y-down, the space slurp prints) and the output it is on |
 | [`action`](#driftwm-msg-action) | Run a config action, e.g. `action close-window`, `action switch-layout next` |
@@ -348,6 +349,33 @@ Coordinates are canvas points, Y-up and window-center, the same convention as `m
 driftwm msg bookmark
 driftwm msg bookmark inbox 500 300
 driftwm msg bookmark inbox --delete
+```
+
+#### `driftwm msg face`
+
+```
+driftwm msg face [OPTIONS]
+```
+
+List the six cube faces, or operate on one (DriftWM-6D).
+
+Faces are referenced by number (`1`..`6`) or `[faces]` label. With no option, lists every face with its label, window count, idle age, resource tier, and the outputs currently showing it.
+
+`--json` reply: `{"Ok":{"Faces":[{...}]}}`.
+
+- `--switch <SWITCH>` — Switch the focused output to this face
+- `--rotate <ROTATE>` — Quarter-turn the cube: right, left, up or down
+- `--move-focus <MOVE_FOCUS>` — Move the focused window (and its snap cluster) to this face
+- `--follow` — With `--move-focus`: switch the view along with the window
+- `--rename <FACE_LABEL>` — Rename a face: `msg face --rename 2 Investigations`
+- `--wake <WAKE>` — Wake a face (refresh its idle clock, thaw its processes)
+- `--reset-camera <RESET_CAMERA>` — Forget the focused output's remembered camera for this face
+- `--power <POWER>` — Set the runtime power profile
+
+```bash
+driftwm msg face
+driftwm msg face --switch 2
+driftwm msg face --move-focus 3 --follow
 ```
 
 #### `driftwm msg layout`

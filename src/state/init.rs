@@ -155,10 +155,12 @@ impl DriftWm {
             smithay::wayland::foreign_toplevel_list::ForeignToplevelListState::new_with_filter::<
                 Self,
             >(&dh, client_is_unrestricted);
-        let ext_workspace_state = driftwm::protocols::ext_workspace::ExtWorkspaceManagerState::new::<
-            Self,
-            _,
-        >(&dh, client_is_unrestricted);
+        let mut ext_workspace_state =
+            driftwm::protocols::ext_workspace::ExtWorkspaceManagerState::new::<Self, _>(
+                &dh,
+                client_is_unrestricted,
+            );
+        ext_workspace_state.structural = config.0.faces.enabled;
         let screencopy_state = driftwm::protocols::screencopy::ScreencopyManagerState::new::<Self, _>(
             &dh,
             client_is_unrestricted,
@@ -377,6 +379,8 @@ impl DriftWm {
             deferred_adoptions: Vec::new(),
             session_store: super::SessionStore::default(),
             bookmarks,
+            face_state: super::faces::FaceState::default(),
+            resource_controller: Box::new(super::faces::NoopController),
             window_focus: None,
             on_demand_layer: None,
             popup_grab: None,

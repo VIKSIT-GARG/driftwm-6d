@@ -433,6 +433,9 @@ fn write_envelope(path: &std::path::Path, bookmarks: BTreeMap<String, [f64; 2]>)
         entries: Vec::new(),
         outputs: BTreeMap::new(),
         bookmarks,
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
     };
     session::write(path, &envelope, false).unwrap();
 }

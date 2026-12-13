@@ -59,6 +59,7 @@ fn record(app: &str, origin: Origin) -> SessionEntry {
         focused: false,
         relaunch_command: None,
         relaunch_label: None,
+        face: 0,
     }
 }
 

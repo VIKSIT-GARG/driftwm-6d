@@ -73,6 +73,32 @@ pub struct SessionEntry {
     /// Additive: a file without this field has no label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relaunch_label: Option<String>,
+    /// Owning cube face (DriftWM-6D), 0-based. Additive: a file without
+    /// this field — every pre-6D file — defaults to the front face, and
+    /// the front face is omitted on write so stock files are unchanged.
+    #[serde(default, skip_serializing_if = "is_front_face")]
+    pub face: u8,
+}
+
+fn is_front_face(face: &u8) -> bool {
+    *face == 0
+}
+
+/// One output's remembered view of one cube face (DriftWM-6D): internal
+/// camera coords + zoom, stored exactly like [`SessionOutput`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionFaceView {
+    pub output: String,
+    pub face: u8,
+    pub camera: [f64; 2],
+    pub zoom: f64,
+}
+
+/// One runtime face rename (DriftWM-6D).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionFaceLabel {
+    pub face: u8,
+    pub label: String,
 }
 
 /// A per-output camera/zoom, mirroring the runtime state file's shape.
@@ -96,6 +122,15 @@ pub struct SessionEnvelope {
     /// file predating this field defaults to empty.
     #[serde(default)]
     pub bookmarks: std::collections::BTreeMap<String, [f64; 2]>,
+    /// Per-(output, face) camera memory (DriftWM-6D). Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub face_views: Vec<SessionFaceView>,
+    /// Active face per output name (DriftWM-6D). Additive.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub active_faces: std::collections::BTreeMap<String, u8>,
+    /// Runtime face renames (DriftWM-6D). Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub face_labels: Vec<SessionFaceLabel>,
 }
 
 impl SessionEnvelope {
@@ -107,6 +142,9 @@ impl SessionEnvelope {
             entries: Vec::new(),
             outputs: std::collections::BTreeMap::new(),
             bookmarks: std::collections::BTreeMap::new(),
+            face_views: Vec::new(),
+            active_faces: std::collections::BTreeMap::new(),
+            face_labels: Vec::new(),
         }
     }
 }
@@ -264,6 +302,7 @@ mod tests {
             focused: false,
             relaunch_command: None,
             relaunch_label: None,
+            face: 0,
         }
     }
 
@@ -285,6 +324,9 @@ mod tests {
             entries: vec![entry(1, Origin::Explicit), entry(2, Origin::Quit)],
             outputs,
             bookmarks: BTreeMap::new(),
+            face_views: Vec::new(),
+            active_faces: BTreeMap::new(),
+            face_labels: Vec::new(),
         };
 
         write(&path, &envelope, false).unwrap();
@@ -333,6 +375,9 @@ mod tests {
             entries: vec![entry(1, Origin::Explicit)],
             outputs: BTreeMap::new(),
             bookmarks: BTreeMap::new(),
+            face_views: Vec::new(),
+            active_faces: BTreeMap::new(),
+            face_labels: Vec::new(),
         }
     }
 
@@ -390,6 +435,9 @@ mod tests {
             entries: vec![csd, entry(2, Origin::Explicit)],
             outputs: BTreeMap::new(),
             bookmarks: BTreeMap::new(),
+            face_views: Vec::new(),
+            active_faces: BTreeMap::new(),
+            face_labels: Vec::new(),
         };
         write(&path, &envelope, false).unwrap();
         let read_back = read(&path);
@@ -545,6 +593,9 @@ mod tests {
             entries: vec![entry(1, Origin::Explicit), entry(2, Origin::Quit)],
             outputs: BTreeMap::new(),
             bookmarks: BTreeMap::new(),
+            face_views: Vec::new(),
+            active_faces: BTreeMap::new(),
+            face_labels: Vec::new(),
         };
         write(&path, &original, false).unwrap();
 
@@ -559,6 +610,9 @@ mod tests {
             entries: carried,
             outputs: BTreeMap::new(),
             bookmarks: BTreeMap::new(),
+            face_views: Vec::new(),
+            active_faces: BTreeMap::new(),
+            face_labels: Vec::new(),
         };
         write(&path, &rewritten, false).unwrap();
 
@@ -581,6 +635,9 @@ mod tests {
             entries: vec![labelled, unlabelled, entry(3, Origin::Explicit)],
             outputs: BTreeMap::new(),
             bookmarks: BTreeMap::new(),
+            face_views: Vec::new(),
+            active_faces: BTreeMap::new(),
+            face_labels: Vec::new(),
         };
         write(&path, &envelope, false).unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();

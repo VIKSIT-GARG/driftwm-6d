@@ -15,6 +15,7 @@ mod cluster_snapshot;
 mod cursor;
 mod edge_pan;
 mod errors;
+pub mod faces;
 pub mod fill;
 pub mod fit;
 mod focus;
@@ -611,6 +612,15 @@ pub struct OutputState {
     /// center, with hysteresis. Recomputed per frame by the ext-workspace
     /// refresh; the focused output's value is what the protocol and IPC report.
     pub active_bookmark: Option<String>,
+    /// Cube face this output currently shows (DriftWM-6D). Front face when
+    /// `[faces]` is disabled.
+    pub active_face: driftwm::faces::FaceId,
+    /// Face shown before `active_face`, for `last-face`.
+    pub previous_face: Option<driftwm::faces::FaceId>,
+    /// Per-face camera memory: the `(camera, zoom)` stashed when the
+    /// output last left each face. `None` = never visited; switching
+    /// there keeps the current numeric view.
+    pub face_cameras: [Option<(Point<f64, Logical>, f64)>; driftwm::faces::FACE_COUNT],
     /// The backend, not the config, owns this output's mode, scale and
     /// transform — set for the nested output, whose host window drives size
     /// and scale and whose transform is the renderer's Y-flip compensation.
@@ -656,6 +666,9 @@ pub fn init_output_state(
             home_return: None,
             fullscreen_return: None,
             active_bookmark: None,
+            active_face: driftwm::faces::FaceId::FRONT,
+            previous_face: None,
+            face_cameras: [None; driftwm::faces::FACE_COUNT],
             backend_owned_mode: false,
             render_only_transform: false,
             view_velocity: ViewVelocity::default(),
@@ -1044,6 +1057,12 @@ pub struct DriftWm {
     /// convention). Seeded from `[navigation.bookmarks]` at startup, then the
     /// live source of truth — set-bookmark, IPC, and reload mutate it.
     pub bookmarks: BTreeMap<String, [f64; 2]>,
+    /// Cube-face runtime bookkeeping (DriftWM-6D): last-used clocks,
+    /// per-face focus memory, label overrides, frozen-pid set.
+    pub face_state: faces::FaceState,
+    /// Process-level resource controller seam. The default Noop never
+    /// acts on a process; see `state/faces.rs`.
+    pub resource_controller: Box<dyn faces::ResourceController>,
 
     /// Window-level keyboard-focus intent. The actual keyboard focus is
     /// derived from this plus any higher-priority owner (session lock,

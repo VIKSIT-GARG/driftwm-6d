@@ -1049,13 +1049,30 @@ impl DriftWm {
     /// leaving the session open. `false` when there is no window to step to.
     pub fn step_cycle(&mut self, backward: bool) -> bool {
         let anchor = self.cycle_anchor();
-        let Some(window) = self
-            .stage
-            .cycle_step(backward, anchor.as_ref())
-            .as_ref()
-            .and_then(|w| w.client())
-            .cloned()
-        else {
+        // Cube faces (DriftWM-6D): keep stepping past windows on hidden
+        // faces — Alt-Tab cycles within the shown face only.
+        let shown_face = self.focused_face();
+        let mut picked: Option<Window> = None;
+        for _ in 0..=self.stage.focus_history().len() {
+            let Some(w) = self
+                .stage
+                .cycle_step(backward, anchor.as_ref())
+                .as_ref()
+                .and_then(|w| w.client())
+                .cloned()
+            else {
+                return false;
+            };
+            let element = StageWindow::Client(w.clone());
+            if !self.faces_enabled() || self.stage.face_of(&element) == Some(shown_face) {
+                picked = Some(w);
+                break;
+            }
+            if anchor.as_ref() == Some(&element) {
+                return false;
+            }
+        }
+        let Some(window) = picked else {
             return false;
         };
         // Mark the focus change this navigate causes as cycle-initiated so

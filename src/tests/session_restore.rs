@@ -122,6 +122,7 @@ fn entry(id: u64, app: &str, origin: Origin) -> SessionEntry {
         focused: false,
         relaunch_command: None,
         relaunch_label: None,
+        face: 0,
     }
 }
 
@@ -351,6 +352,9 @@ fn an_empty_relaunch_command_in_the_file_relaunches_from_the_desktop_entry() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![
             entry_with_command(1, "alpha", vec![]),
@@ -412,6 +416,9 @@ fn a_carried_entry_loses_its_empty_relaunch_command() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![carried],
         outputs: BTreeMap::new(),
@@ -444,16 +451,21 @@ fn a_stray_or_empty_relaunch_label_loads_as_none() {
         origin,
         relaunch_command: None,
         relaunch_label: Some("notes".into()),
+        face: 0,
         ..entry(id, app, origin)
     };
     let empty = |id, app: &str, origin| SessionEntry {
         origin,
         relaunch_label: Some(String::new()),
+        face: 0,
         ..entry_with_command(id, app, vec![app, "--resume"])
     };
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![
             stray(1, "alpha", Origin::Explicit),
@@ -537,6 +549,9 @@ fn restored_stand_in_has_clickable_label() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(1, "myapp", Origin::Explicit)],
         outputs: BTreeMap::new(),
@@ -726,6 +741,9 @@ fn an_off_screen_restored_focus_is_withheld() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![far],
         outputs: BTreeMap::new(),
@@ -767,6 +785,9 @@ fn a_withheld_restored_focus_survives_to_the_next_boot() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![far],
         outputs: BTreeMap::new(),
@@ -845,6 +866,9 @@ fn a_carried_entry_loses_its_stale_focus_flag() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(1, "keepme", Origin::Explicit), stale],
         outputs: BTreeMap::new(),
@@ -891,6 +915,9 @@ fn flag_off_materializes_explicit_and_carries_quit() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![
             entry(1, "keepme", Origin::Explicit),
@@ -933,6 +960,9 @@ fn restore_flip_on_drops_carried_quit_for_relaunched_app() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(2, "onlyquit", Origin::Quit)],
         outputs: BTreeMap::new(),
@@ -986,6 +1016,9 @@ fn restore_flip_on_preserves_unrelaunched_carried_quit() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![
             entry(1, "appa", Origin::Quit),
@@ -1048,6 +1081,9 @@ fn durable_camera_seeds_fresh_boot() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: Vec::new(),
         outputs,
@@ -1377,6 +1413,9 @@ fn out_of_range_entry_is_dropped_and_not_carried() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![bad, good],
         outputs: BTreeMap::new(),
@@ -1457,6 +1496,9 @@ fn v2_session_entry_round_trips_unchanged() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![SessionEntry {
             id: 1,
@@ -1470,6 +1512,7 @@ fn v2_session_entry_round_trips_unchanged() {
             focused: false,
             relaunch_command: None,
             relaunch_label: None,
+            face: 0,
         }],
         outputs: BTreeMap::new(),
     };
@@ -1535,6 +1578,9 @@ fn invalid_zoom_seed_is_ignored_and_reserializes_sane() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: Vec::new(),
         outputs,
@@ -1596,6 +1642,9 @@ fn restore_camera_off_skips_seed_but_materializes_windows() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         // An Explicit entry materializes regardless of restore_windows, so this
         // isolates the camera flag.
@@ -1672,6 +1721,9 @@ fn restore_camera_off_preserves_disconnected_output_camera() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: Vec::new(),
         outputs,
@@ -2691,6 +2743,9 @@ fn restore_windows_false_rule_quit_record_carries_forward_inert() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![
             entry(1, "alpha", Origin::Quit),
@@ -2748,6 +2803,9 @@ fn restore_windows_false_rule_removed_rematerializes_carried_quit() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(1, "excluded", Origin::Quit)],
         outputs: BTreeMap::new(),
@@ -2804,6 +2862,9 @@ fn restore_windows_false_rule_with_title_excludes_records_by_app_id() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(1, "excluded", Origin::Quit)],
         outputs: BTreeMap::new(),
@@ -2869,6 +2930,9 @@ fn a_title_only_restore_windows_rule_does_not_govern_what_comes_back() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(1, "someapp", Origin::Quit)],
         outputs: BTreeMap::new(),
@@ -2992,6 +3056,9 @@ fn restore_windows_false_rule_still_materializes_explicit_entry() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(1, "excluded", Origin::Explicit)],
         outputs: BTreeMap::new(),
@@ -3031,6 +3098,9 @@ fn restore_windows_true_rule_saves_and_materializes_with_global_off() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(1, "untouched", Origin::Quit)],
         outputs: BTreeMap::new(),
@@ -3110,6 +3180,9 @@ fn restore_windows_false_rule_carried_record_does_not_grow_across_cycles() {
     let envelope = SessionEnvelope {
         version: session::VERSION,
         bookmarks: BTreeMap::new(),
+        face_views: Vec::new(),
+        active_faces: BTreeMap::new(),
+        face_labels: Vec::new(),
         saved_at: 0,
         entries: vec![entry(1, "excluded", Origin::Quit)],
         outputs: BTreeMap::new(),

@@ -206,6 +206,10 @@ impl DriftWm {
             if w == placing {
                 continue;
             }
+            // Windows on other cube faces occupy no ground here (6D).
+            if self.faces_enabled() && self.stage.face_of(w) != self.stage.face_of(placing) {
+                continue;
+            }
             let widget = w
                 .wl_surface()
                 .and_then(|s| driftwm::config::applied_rule(&s))
@@ -314,6 +318,9 @@ impl DriftWm {
             if w == new_window || w == &fs.window {
                 continue;
             }
+            if self.faces_enabled() && self.stage.face_of(w) != self.stage.face_of(&fs.window) {
+                continue;
+            }
             let widget = w
                 .wl_surface()
                 .and_then(|s| driftwm::config::applied_rule(&s))
@@ -372,6 +379,7 @@ impl DriftWm {
         loop {
             let dominated = self.stage.windows().any(|w| {
                 w != skip
+                    && (!self.faces_enabled() || self.stage.face_of(w) == self.stage.face_of(skip))
                     && self.stage.position_of(w).is_some_and(|loc| {
                         (loc.x() - pos.x()).abs() <= 2.0 && (loc.y() - pos.y()).abs() <= 2.0
                     })

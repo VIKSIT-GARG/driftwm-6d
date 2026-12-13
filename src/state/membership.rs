@@ -21,6 +21,9 @@ use driftwm::canvas::rel_i32;
 
 use super::{DriftWm, output_state};
 
+type OutputRects = Vec<(Output, Rectangle<f64, Logical>)>;
+type NamedRects = Vec<(String, Rectangle<f64, Logical>)>;
+
 /// Which outputs a window bbox belongs to: geometric overlap, restricted to a
 /// single allowed output when the window is bound to one (fullscreen home /
 /// pin target). Overlap rects are returned relative to the bbox origin.
@@ -90,10 +93,27 @@ impl DriftWm {
                 .fullscreen_output_of(window)
                 .or_else(|| self.stage.pin_of(window).map(|s| s.output.as_str()));
 
+            // Cube faces (DriftWM-6D): a window is a member only of outputs
+            // currently showing its face. Pinned windows are screen-space
+            // and exempt (their `allowed` below still applies).
+            let (cand_view, name_view): (OutputRects, NamedRects) =
+                if self.faces_enabled() && !self.stage.is_pinned(window) {
+                    let face = self.stage.face_of(window).unwrap_or_default();
+                    let c: Vec<(Output, Rectangle<f64, Logical>)> = candidates
+                        .iter()
+                        .filter(|(o, _)| self.active_face_of(o) == face)
+                        .cloned()
+                        .collect();
+                    let n: Vec<(String, Rectangle<f64, Logical>)> =
+                        c.iter().map(|(o, g)| (o.name(), *g)).collect();
+                    (c, n)
+                } else {
+                    (candidates.clone(), named.clone())
+                };
             let desired: Vec<(Output, Rectangle<i32, Logical>)> =
-                desired_memberships(bbox, &named, allowed)
+                desired_memberships(bbox, &name_view, allowed)
                     .into_iter()
-                    .map(|(i, overlap)| (candidates[i].0.clone(), overlap))
+                    .map(|(i, overlap)| (cand_view[i].0.clone(), overlap))
                     .collect();
 
             let tracker = window.user_data().get_or_insert(WindowOutputs::default);

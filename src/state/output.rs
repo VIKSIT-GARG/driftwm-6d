@@ -201,6 +201,30 @@ impl DriftWm {
                 );
             }
         }
+        // Cube faces (DriftWM-6D): seed the active face and per-face
+        // camera slots from the durable session. A slot for the active
+        // face wins over the legacy single-camera restore above because
+        // it is the more specific record.
+        if self.faces_enabled() {
+            let name = output.name();
+            let mut os = output_state(output);
+            if let Some(&f) = self.session_store.durable_active_faces.get(&name) {
+                os.active_face = driftwm::faces::FaceId::clamped(f);
+            } else {
+                os.active_face = self.config.faces.default;
+            }
+            for view in &self.session_store.durable_face_views {
+                if view.output == name {
+                    let face = driftwm::faces::FaceId::clamped(view.face);
+                    os.face_cameras[face.index()] =
+                        Some((Point::from((view.camera[0], view.camera[1])), view.zoom));
+                }
+            }
+            if let Some((cam, zoom)) = os.face_cameras[os.active_face.index()] {
+                os.camera = cam;
+                os.zoom = zoom;
+            }
+        }
         // Mapped below, so the state file lists this output's view again.
         self.unplugged_cameras.remove(&output.name());
 
@@ -612,6 +636,9 @@ mod tests {
             home_return: None,
             fullscreen_return: None,
             active_bookmark: None,
+            active_face: driftwm::faces::FaceId::FRONT,
+            previous_face: None,
+            face_cameras: [None; driftwm::faces::FACE_COUNT],
             backend_owned_mode: false,
             render_only_transform: false,
             view_velocity: ViewVelocity::default(),

@@ -78,10 +78,12 @@ impl DriftWm {
 
         // Candidates are every canvas element, stand-ins included, so a
         // directional swipe can land on one and Enter relaunches it.
+        let shown_face = self.focused_face();
         let windows = self
             .stage
             .windows()
             .filter(|w| self.is_canvas_window(*w))
+            .filter(move |w| !self.faces_enabled() || self.stage.face_of(*w) == Some(shown_face))
             .map(|w| {
                 let closest = self.element_closest_point(origin, w);
                 // A directional search needs a direction vector, and a
@@ -138,10 +140,12 @@ impl DriftWm {
             // press Enter to relaunch.
             _ => {
                 let center = self.viewport_center_canvas();
+                let shown_face = self.focused_face();
                 let closest = self
                     .stage
                     .windows()
                     .filter(|w| self.is_canvas_window(*w))
+                    .filter(|w| !self.faces_enabled() || self.stage.face_of(*w) == Some(shown_face))
                     .min_by(|a, b| {
                         let dist = |w: &StageWindow| {
                             let c = self.nav_center(w);
@@ -473,6 +477,24 @@ impl DriftWm {
                     None => {}
                 }
             }
+            Action::GoToFace(name) => match self.resolve_face(name) {
+                Some(face) => self.switch_face(face),
+                None => tracing::info!("no cube face named '{name}' — see [faces] names"),
+            },
+            Action::NextFace => self.rotate_focused_face(driftwm::faces::CubeDir::YawRight),
+            Action::PrevFace => self.rotate_focused_face(driftwm::faces::CubeDir::YawLeft),
+            Action::LastFace => self.last_face(),
+            Action::MoveToFace { target, follow } => match self.resolve_face(target) {
+                Some(face) => {
+                    if let Some(element) = self.focused_element() {
+                        self.move_element_to_face(&element, face, *follow);
+                    } else {
+                        tracing::info!("move-to-face: no focused window");
+                    }
+                }
+                None => tracing::info!("no cube face named '{target}' — see [faces] names"),
+            },
+            Action::RotateCube(dir) => self.rotate_focused_face(*dir),
             Action::ZoomIn => {
                 let new_zoom =
                     (self.zoom() * self.config.zoom_step).clamp(self.min_zoom(), canvas::MAX_ZOOM);
@@ -492,10 +514,14 @@ impl DriftWm {
                 if self.try_restore_overview() {
                     // toggled back
                 } else {
+                    let shown_face = self.focused_face();
                     let windows = self
                         .stage
                         .windows()
                         .filter(|w| self.is_canvas_window(*w))
+                        .filter(|w| {
+                            !self.faces_enabled() || self.stage.face_of(*w) == Some(shown_face)
+                        })
                         .map(|w| {
                             let loc = self.stage.position_of(w).unwrap_or_default();
                             let size = w.geometry().size;

@@ -18,7 +18,15 @@ fi
 echo "6d: launching nested DriftWM-6D (log: $LOG)"
 s6d_env "$BIN" --backend winit --config "$S6D_CONFIG" \
   --session-file "$S6D_SANDBOX/state/session.json" >"$LOG" 2>&1 &
-echo $! > "$PIDFILE"
+WRAP_PID=$!
+echo $WRAP_PID > "$PIDFILE"
+# The env wrapper forks: resolve the real compositor pid by its cmdline
+# (sandbox config path is unique) and record that instead.
+for _ in $(seq 1 50); do
+  REAL_PID=$(pgrep -f "$S6D_CONFIG" | head -1 || true)
+  [ -n "$REAL_PID" ] && echo "$REAL_PID" > "$PIDFILE" && break
+  sleep 0.1
+done
 # Wait briefly for the listening socket line so callers know the display name.
 for _ in $(seq 1 50); do
   grep -q "Listening on WAYLAND_DISPLAY=" "$LOG" 2>/dev/null && break

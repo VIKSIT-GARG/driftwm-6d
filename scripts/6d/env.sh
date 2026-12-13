@@ -13,6 +13,18 @@ S6D_LOGS="$S6D_SANDBOX/logs"
 S6D_RUNTIME="$S6D_SANDBOX/runtime"
 S6D_CONFIG="$S6D_SANDBOX/config/driftwm/config.toml"
 HOST_WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}"
+# A relative display name resolves against XDG_RUNTIME_DIR — which the
+# sandbox overrides — so hand the nested backend the host socket by
+# absolute path instead.
+case "$HOST_WAYLAND_DISPLAY" in
+  */*) ;;
+  "")
+    ;;
+  *)
+    HOST_WL_SOCKET="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$HOST_WAYLAND_DISPLAY"
+    [ -S "$HOST_WL_SOCKET" ] && HOST_WAYLAND_DISPLAY="$HOST_WL_SOCKET"
+    ;;
+esac
 export S6D_REPO S6D_ROOT S6D_SANDBOX S6D_TARGET S6D_LOGS S6D_RUNTIME S6D_CONFIG
 
 s6d_die() { echo "6d: $*" >&2; exit 1; }

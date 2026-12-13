@@ -119,6 +119,23 @@ impl DriftWm {
         {
             return;
         }
+        // Cube faces (DriftWM-6D): the keyboard may not land on a window
+        // whose face is not shown on the focused output. Pinned windows
+        // are screen-space and exempt. A focus landing is also the
+        // user-intent signal that refreshes the face's idle clock.
+        if let Some(t) = &target
+            && let Some(w) = self.window_for_surface(&t.0)
+        {
+            let element = StageWindow::Client(w);
+            if self.faces_enabled() && !self.stage.is_pinned(&element) {
+                let face = self.face_of_element(&element);
+                if face != self.focused_face() {
+                    tracing::debug!("refusing keyboard focus to a window on hidden face {face:?}");
+                    return;
+                }
+                self.touch_face(face);
+            }
+        }
         self.set_focus_intent(target.map(FocusIntent::Surface));
         // Unconditional, `None` included: only `clear_focus_to_empty_canvas` means
         // "blank slate" — a flag surviving an incidental clear would silently kill

@@ -91,6 +91,14 @@ const EXAMPLES: &[(&str, &[&str])] = &[
             "driftwm msg bookmark inbox --delete",
         ],
     ),
+    (
+        "driftwm msg face",
+        &[
+            "driftwm msg face",
+            "driftwm msg face --switch 2",
+            "driftwm msg face --move-focus 3 --follow",
+        ],
+    ),
     ("driftwm msg layout", &["driftwm msg layout --short"]),
     ("driftwm msg cursor", &["driftwm msg --json cursor"]),
     (

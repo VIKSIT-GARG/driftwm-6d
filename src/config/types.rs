@@ -77,11 +77,28 @@ pub enum Action {
     CenterWindow,
     CenterNearest(Direction),
     FocusNearest(Direction),
-    CycleWindows { backward: bool },
+    CycleWindows {
+        backward: bool,
+    },
     HomeToggle,
     GoToBookmark(String),
     SetBookmark(String),
     MoveToBookmark(String),
+    /// Switch the focused output to the named cube face (`1`..`6` or a
+    /// `[faces] names` label). No-op while `[faces] enabled = false`.
+    GoToFace(String),
+    NextFace,
+    PrevFace,
+    /// Return to the face shown before the current one on this output.
+    LastFace,
+    /// Move the focused window (and its snap cluster when `cluster`) to
+    /// the named face; `follow` switches the view along with it.
+    MoveToFace {
+        target: String,
+        follow: bool,
+    },
+    /// Quarter-turn the cube on the focused output.
+    RotateCube(crate::faces::CubeDir),
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -128,6 +145,8 @@ impl Action {
                 | Action::ResizeToSnap(_)
                 | Action::PanViewport(_)
                 | Action::CycleWindows { .. }
+                | Action::NextFace
+                | Action::PrevFace
                 | Action::Spawn(_)
         )
     }
@@ -1163,6 +1182,132 @@ pub fn effective_decoration_mode<'a>(
     default_mode: &'a DecorationMode,
 ) -> &'a DecorationMode {
     rule_decoration.unwrap_or(default_mode)
+}
+
+/// Cube-face configuration (`[faces]`, DriftWM-6D). Disabled by default:
+/// with `enabled = false` every window lives on face 0 and behavior is the
+/// stock single canvas.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FacesConfig {
+    pub enabled: bool,
+    /// Exactly six labels, sanitized unique/non-empty at load.
+    pub names: [String; crate::faces::FACE_COUNT],
+    /// Face each output starts on (0-based index).
+    pub default: crate::faces::FaceId,
+    /// Per-output face selection. Reserved for forward compatibility —
+    /// when false, switching one output switches every output.
+    pub per_output: bool,
+    pub cube: CubeConfig,
+    pub idle: FaceIdleConfig,
+    pub power: FacePowerConfig,
+}
+
+impl Default for FacesConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            names: crate::faces::DEFAULT_LABELS.map(str::to_string),
+            default: crate::faces::FaceId::FRONT,
+            per_output: true,
+            cube: CubeConfig::default(),
+            idle: FaceIdleConfig::default(),
+            power: FacePowerConfig::default(),
+        }
+    }
+}
+
+impl FacesConfig {
+    /// The label for `face` (config seed; runtime renames overlay this).
+    pub fn label(&self, face: crate::faces::FaceId) -> &str {
+        &self.names[face.index()]
+    }
+
+    pub fn effective_cube_mode(&self) -> crate::faces::CubeMode {
+        self.power.profile.effective_mode(self.cube.mode)
+    }
+
+    /// Transition duration after the power profile's factor, milliseconds.
+    pub fn effective_duration_ms(&self) -> u32 {
+        (self.cube.duration_ms as f64 * self.power.profile.duration_factor())
+            .round()
+            .max(0.0) as u32
+    }
+
+    pub fn effective_thresholds(&self) -> crate::faces::IdleThresholds {
+        self.power.profile.scale_thresholds(self.idle.thresholds)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CubeConfig {
+    /// Master switch for transition animation. Off = instant switches.
+    pub enabled: bool,
+    pub mode: crate::faces::CubeMode,
+    pub duration_ms: u32,
+    /// Gestures may scrub/commit rotations interactively.
+    pub interactive: bool,
+    /// Accepted for compatibility; reduced-motion users set the power
+    /// profile to `extreme-saver` (instant) — see docs/6d.
+    pub reduced_motion: bool,
+    /// Upper bound on snapshot texture memory, MiB.
+    pub texture_budget_mb: u32,
+    /// Perspective projection in transitions. Accepted and documented;
+    /// the fragment-warp renderer is the M6 milestone (docs/6d).
+    pub perspective: bool,
+}
+
+impl Default for CubeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: crate::faces::CubeMode::Balanced,
+            duration_ms: 260,
+            interactive: true,
+            reduced_motion: false,
+            texture_budget_mb: 128,
+            perspective: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceIdleConfig {
+    pub enabled: bool,
+    pub thresholds: crate::faces::IdleThresholds,
+    /// Master switch for the (separate, opt-in) process-level controller.
+    /// Off = compositor-side frame throttling only.
+    pub process_management: bool,
+    /// May the controller freeze managed processes at DeepSleep? Off by
+    /// default; see docs/6d/decisions.md §6.
+    pub allow_freeze: bool,
+}
+
+impl Default for FaceIdleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            thresholds: crate::faces::IdleThresholds::default(),
+            process_management: false,
+            allow_freeze: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FacePowerConfig {
+    pub profile: crate::faces::PowerProfile,
+    /// Read AC/battery state on demand and pick battery-saver profiles
+    /// while unplugged. No polling loop either way.
+    pub automatic: bool,
+}
+
+impl Default for FacePowerConfig {
+    fn default() -> Self {
+        Self {
+            profile: crate::faces::PowerProfile::Balanced,
+            automatic: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]

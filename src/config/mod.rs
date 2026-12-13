@@ -310,6 +310,8 @@ pub struct Config {
     /// convention) that populate `DriftWm::bookmarks` at startup. This is a
     /// seed only — the live registry is the source of truth once running.
     pub navigation_bookmarks: BTreeMap<String, [f64; 2]>,
+    /// Cube faces (`[faces]`, DriftWM-6D). Disabled by default.
+    pub faces: FacesConfig,
     pub backend: BackendConfig,
     pub effects: EffectsConfig,
     pub window_rules: Vec<WindowRule>,
@@ -1139,6 +1141,123 @@ impl Config {
             }
         };
 
+        // `[faces]` (DriftWM-6D): every value degrades to its default with a
+        // warning instead of failing the parse — a bad face label must never
+        // take the compositor down with it.
+        let faces = {
+            use crate::faces::{CubeMode, FaceId, PowerProfile};
+            let rawf = &raw.faces;
+            let mut cfg = FacesConfig {
+                enabled: rawf.enabled.unwrap_or(false),
+                ..Default::default()
+            };
+            if let Some(names) = &rawf.names {
+                if let Some(problem) = crate::faces::labels_problem(names) {
+                    warn_and_collect!("{problem}");
+                }
+                cfg.names = crate::faces::sanitize_labels(names);
+            }
+            if let Some(d) = rawf.default {
+                if (0..crate::faces::FACE_COUNT as i64).contains(&d) {
+                    cfg.default = FaceId(d as u8);
+                } else {
+                    warn_and_collect!(
+                        "config: [faces] default must be 0..{}, got {d} — using 0",
+                        crate::faces::FACE_COUNT - 1
+                    );
+                }
+            }
+            cfg.per_output = rawf.per_output.unwrap_or(true);
+            cfg.cube.enabled = rawf.cube.enabled.unwrap_or(true);
+            if let Some(mode) = &rawf.cube.mode {
+                match CubeMode::parse(mode) {
+                    Some(m) => cfg.cube.mode = m,
+                    None => {
+                        warn_and_collect!(
+                            "config: [faces.cube] mode '{mode}' is not quality, balanced or power-saver — using balanced"
+                        );
+                    }
+                }
+            }
+            if let Some(ms) = rawf.cube.duration_ms {
+                if !(0..=1000).contains(&ms) {
+                    warn_and_collect!(
+                        "config: [faces.cube] duration_ms must be 0..1000, got {ms} — clamping"
+                    );
+                }
+                cfg.cube.duration_ms = ms.clamp(0, 1000) as u32;
+            }
+            cfg.cube.interactive = rawf.cube.interactive.unwrap_or(true);
+            cfg.cube.perspective = rawf.cube.perspective.unwrap_or(true);
+            cfg.cube.reduced_motion = rawf.cube.reduced_motion.unwrap_or(false);
+            if let Some(mb) = rawf.cube.texture_budget_mb {
+                if !(16..=1024).contains(&mb) {
+                    warn_and_collect!(
+                        "config: [faces.cube] texture_budget_mb must be 16..1024, got {mb} — clamping"
+                    );
+                }
+                cfg.cube.texture_budget_mb = mb.clamp(16, 1024) as u32;
+            }
+            cfg.idle.enabled = rawf.idle.enabled.unwrap_or(true);
+            let secs = |v: Option<i64>, def: u64, name: &str, errors: &mut Warnings| match v {
+                None => std::time::Duration::from_secs(def),
+                Some(s) if s < 0 => {
+                    collect_warn(
+                        errors,
+                        format!(
+                            "config: [faces.idle] {name} must not be negative, got {s} — using the default"
+                        ),
+                    );
+                    std::time::Duration::from_secs(def)
+                }
+                Some(s) => std::time::Duration::from_secs(s as u64),
+            };
+            let quiet = secs(
+                rawf.idle.quiet_after_seconds,
+                60,
+                "quiet_after_seconds",
+                &mut errors,
+            );
+            let sleep = secs(
+                rawf.idle.sleep_after_seconds,
+                300,
+                "sleep_after_seconds",
+                &mut errors,
+            );
+            let deep = secs(
+                rawf.idle.deep_sleep_after_seconds,
+                900,
+                "deep_sleep_after_seconds",
+                &mut errors,
+            );
+            if quiet > sleep || sleep > deep {
+                warn_and_collect!(
+                    "config: [faces.idle] thresholds must not decrease (quiet ≤ sleep ≤ deep-sleep) — ordering them"
+                );
+            }
+            let sleep = sleep.max(quiet);
+            let deep = deep.max(sleep);
+            cfg.idle.thresholds = crate::faces::IdleThresholds {
+                quiet,
+                sleep,
+                deep_sleep: deep,
+            };
+            cfg.idle.process_management = rawf.idle.process_management.unwrap_or(false);
+            cfg.idle.allow_freeze = rawf.idle.allow_freeze.unwrap_or(false);
+            if let Some(profile) = &rawf.power.profile {
+                match PowerProfile::parse(profile) {
+                    Some(p) => cfg.power.profile = p,
+                    None => {
+                        warn_and_collect!(
+                            "config: [faces.power] profile '{profile}' is not performance, balanced, battery-saver or extreme-saver — using balanced"
+                        );
+                    }
+                }
+            }
+            cfg.power.automatic = rawf.power.automatic.unwrap_or(false);
+            cfg
+        };
+
         let config = Self {
             mod_key,
             focus_follows_mouse: raw.focus_follows_mouse.unwrap_or(false),
@@ -1322,6 +1441,7 @@ impl Config {
                 .map(|[x, y]| Point::from((x, -y)))
                 .collect(),
             navigation_bookmarks,
+            faces,
             autostart: raw.autostart.unwrap_or_default(),
             env: raw.env,
             child_env,

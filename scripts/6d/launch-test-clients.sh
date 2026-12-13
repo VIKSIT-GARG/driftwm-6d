@@ -14,5 +14,16 @@ command -v "$CLIENT_BIN" >/dev/null || s6d_die "client not found in PATH: $CLIEN
 echo "6d: launching $CLIENT_BIN on sandbox display $SOCK"
 s6d_env env WAYLAND_DISPLAY="$SOCK" XDG_RUNTIME_DIR="$S6D_RUNTIME" \
   "$CLIENT_BIN" "$@" >"$S6D_LOGS/client-$CLIENT_BIN.log" 2>&1 &
-echo $! >> "$S6D_LOGS/clients.pid"
-echo "6d: client pid $! (recorded in $S6D_LOGS/clients.pid)"
+sleep 0.5
+# Record the real client pid(s): every process with the sandbox runtime
+# marker that is not already recorded and not the compositor.
+MARKER="XDG_RUNTIME_DIR=$S6D_RUNTIME"
+for d in /proc/[0-9]*; do
+  pid="${d#/proc/}"
+  [ -r "$d/environ" ] || continue
+  cat "$d/environ" 2>/dev/null | tr '\0' '\n' | grep -qxF "$MARKER" || continue
+  first=$(head -c 4096 "$d/cmdline" 2>/dev/null | tr '\0' '\n' | head -1)
+  [ "${first##*/}" = "$CLIENT_BIN" ] || continue
+  grep -qx "$pid" "$S6D_LOGS/clients.pid" 2>/dev/null || echo "$pid" >> "$S6D_LOGS/clients.pid"
+done
+echo "6d: client launched (pids recorded in $S6D_LOGS/clients.pid)"

@@ -130,6 +130,9 @@ pub enum Request {
         #[serde(default)]
         delete: bool,
     },
+    /// Cube-face operations (DriftWM-6D). Face references are `1`..`6`
+    /// (1-based) or labels. `List` is the only read-only op.
+    Face(FaceOp),
     /// Capture to a PNG at `path` (absolute), at `scale` pixels per canvas unit.
     /// Windows render with full chrome; `region`/`all` include the background, a
     /// `window` capture stays transparent (see [`ScreenshotTarget`]).
@@ -138,6 +141,44 @@ pub enum Request {
         scale: f64,
         path: String,
     },
+}
+
+/// A cube-face operation (see [`Request::Face`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum FaceOp {
+    /// List all six faces with labels, windows, idle age and tier.
+    List,
+    /// Show a face on the focused output.
+    Switch(String),
+    /// Quarter-turn: `right` / `left` (yaw) or `up` / `down` (pitch).
+    Rotate(String),
+    /// Move the focused window (and its snap cluster) to a face;
+    /// `follow` switches the view along with it.
+    MoveFocus { target: String, follow: bool },
+    /// Rename a face at runtime (overlays the config label).
+    Rename { face: String, label: String },
+    /// Wake a face: refresh its idle clock and thaw its processes.
+    Wake(String),
+    /// Forget the focused output's remembered camera for a face.
+    ResetCamera(String),
+    /// Set the runtime power profile (`balanced`, `battery-saver`, ...).
+    SetPower(String),
+}
+
+/// One cube face in IPC replies (DriftWM-6D).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FaceInfo {
+    /// 0-based face index.
+    pub index: u8,
+    pub label: String,
+    /// Output names currently showing this face.
+    pub active_on: Vec<String>,
+    /// Windows (clients + stand-ins) belonging to this face.
+    pub windows: usize,
+    /// Seconds since the face was last shown or received input.
+    pub idle_seconds: f64,
+    /// Resource tier: `active`, `warm`, `quiet`, `sleep`, `deep-sleep`.
+    pub tier: String,
 }
 
 /// What a [`Request::Screenshot`] captures.
@@ -223,6 +264,8 @@ pub enum Response {
         x: f64,
         y: f64,
     },
+    /// The six cube faces (DriftWM-6D).
+    Faces(Vec<FaceInfo>),
     Ok,
 }
 
@@ -317,6 +360,12 @@ pub struct StateInfo {
     /// same value the ext-workspace-v1 protocol marks `active`.
     #[serde(default)]
     pub active_bookmark: Option<String>,
+    /// The six cube faces (DriftWM-6D). Empty while faces are disabled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<FaceInfo>,
+    /// Face shown on the focused output (DriftWM-6D), 0-based.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_face: Option<u8>,
 }
 
 /// One output's viewport in the `state` reply. `camera` is the viewport
@@ -332,6 +381,9 @@ pub struct OutputInfo {
     /// or `None` when no bookmark is in view.
     #[serde(default)]
     pub active_bookmark: Option<String>,
+    /// Cube face shown on this output (DriftWM-6D), 0-based.
+    #[serde(default)]
+    pub active_face: u8,
 }
 
 /// A line pushed to a subscribed connection. Not wrapped in a `Reply` —
@@ -384,6 +436,9 @@ pub struct WindowInfo {
     /// whose client is already gone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+    /// Owning cube face (DriftWM-6D), 0-based.
+    #[serde(default)]
+    pub face: u8,
 }
 
 /// A fullscreen window in the IPC `state` reply — one per fullscreened output.
@@ -705,6 +760,7 @@ mod tests {
                 suspended: false,
                 mode: WindowMode::Normal,
                 pid: Some(4242),
+                face: 0,
             }],
             fullscreen: vec![OutputFullscreen {
                 id: 2,
@@ -735,8 +791,11 @@ mod tests {
                 size: [1920, 1200],
                 active: true,
                 active_bookmark: Some("home".into()),
+                active_face: 0,
             }],
             active_bookmark: Some("home".into()),
+            faces: Vec::new(),
+            active_face: None,
         }
     }
 

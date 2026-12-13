@@ -42,7 +42,7 @@ impl FaceId {
     ];
 
     pub fn from_index(index: usize) -> Option<Self> {
-        (index < FACE_COUNT).then(|| Self(index as u8))
+        (index < FACE_COUNT).then_some(Self(index as u8))
     }
 
     /// Any out-of-range value folds onto the front face rather than
@@ -171,8 +171,8 @@ impl Orientation {
         Self([self.0[0] / n, self.0[1] / n, self.0[2] / n, self.0[3] / n])
     }
 
-    /// Hamilton product `self * rhs` (apply `rhs` first, then `self`).
-    pub fn mul(self, rhs: Self) -> Self {
+    /// Hamilton product `self ∘ rhs` (apply `rhs` first, then `self`).
+    pub fn compose(self, rhs: Self) -> Self {
         let [aw, ax, ay, az] = self.0;
         let [bw, bx, by, bz] = rhs.0;
         Self([
@@ -479,9 +479,9 @@ mod tests {
     #[test]
     fn four_yaw_steps_return_to_identity() {
         let step = Orientation::yaw(90.0);
-        let acc = step.mul(step).mul(step).mul(step);
+        let acc = step.compose(step).compose(step).compose(step);
         assert!(acc.angle_to(Orientation::IDENTITY) < 1e-6, "{acc:?}");
-        let back = step.mul(Orientation::yaw(-90.0));
+        let back = step.compose(Orientation::yaw(-90.0));
         assert!(back.angle_to(Orientation::IDENTITY) < 1e-9);
     }
 
@@ -533,10 +533,7 @@ mod tests {
             assert!(scaled.quiet <= base.quiet);
             assert!(scaled.sleep <= base.sleep);
             assert!(scaled.deep_sleep <= base.deep_sleep);
-            assert_eq!(
-                p.effective_mode(CubeMode::Quality) != CubeMode::Quality,
-                true
-            );
+            assert!(p.effective_mode(CubeMode::Quality) != CubeMode::Quality);
         }
         let bal = PowerProfile::Balanced.scale_thresholds(base);
         assert_eq!(bal, base);

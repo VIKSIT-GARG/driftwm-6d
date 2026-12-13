@@ -93,6 +93,108 @@ Default: `true`
 
 Keep bookmarks changed at runtime (set-bookmark, `msg bookmark`) across restarts.
 
+## `[faces]`
+
+Six independent infinite canvases arranged as a cube (DriftWM-6D). Off by default: with enabled = false every window lives on the front face and behavior is the stock single canvas. Faces are 0-based (`default`, `msg face`); keybindings name them 1-6 or by label. See docs/6d/.
+
+### `enabled`
+
+Default: `false`
+
+Turn the six-face cube on. Windows opened while a face is shown belong to that face; move-window-to-face moves the focused window across.
+
+### `names`
+
+Default: `["Focus", "Code", "Browser", "Media", "Communication", "Scratch"]`
+
+Labels for the six faces, in order. Exactly six; blanks and duplicates are repaired (blank → compiled-in label, duplicate → suffixed). Bars see these as ext-workspace-v1 workspaces while faces are enabled; bookmarks stay available through their own bindings and IPC.
+
+### `default`
+
+Default: `0`
+
+Face each output starts on, 0 = the first label above.
+
+### `per_output`
+
+Default: `true`
+
+Each output selects its face independently (the default). Reserved for forward compatibility.
+
+## `[faces.cube]`
+
+Face-switch transition rendering. duration_ms is the full rotation; mode caps snapshot resolution and shading (quality / balanced / power-saver). 0 ms (or the extreme-saver profile) switches instantly.
+
+### `enabled`
+
+Default: `true`
+
+### `mode`
+
+Default: `"balanced"`
+
+### `duration_ms`
+
+Default: `260`
+
+### `interactive`
+
+Default: `true`
+
+### `perspective`
+
+Default: `true`
+
+### `reduced_motion`
+
+Default: `false`
+
+### `texture_budget_mb`
+
+Default: `128`
+
+## `[faces.idle]`
+
+Hidden-face resource tiers, by seconds since the face was last shown on any output or received input. Background client activity does not reset the clock. Quiet and deeper stretch frame-callback heartbeats for that face's windows; nothing is ever fully starved.
+
+### `enabled`
+
+Default: `true`
+
+### `quiet_after_seconds`
+
+Default: `60`
+
+### `sleep_after_seconds`
+
+Default: `300`
+
+### `deep_sleep_after_seconds`
+
+Default: `900`
+
+### `process_management`
+
+Default: `false`
+
+Process-level control is a separate, explicit opt-in (delegated cgroup/systemd scopes for compositor-launched apps only — never SIGSTOP). Both off by default; see docs/6d/decisions.md.
+
+### `allow_freeze`
+
+Default: `false`
+
+## `[faces.power]`
+
+Laptop profile: adjusts cube mode/transition length and idle thresholds together. Economy profiles only ever tighten. `automatic` reads AC/battery state on demand (no polling).
+
+### `profile`
+
+Default: `"balanced"`
+
+### `automatic`
+
+Default: `false`
+
 ## `[env]`
 
 Environment variables set before any client starts; autostart and exec inherit them. They override driftwm's own toolkit defaults (MOZ_ENABLE_WAYLAND, QT_QPA_PLATFORM, SDL_VIDEODRIVER, GDK_BACKEND, ELECTRON_OZONE_PLATFORM_HINT).
@@ -803,6 +905,12 @@ Actions:
 - `go-to-bookmark <name>` — jump to a bookmark
 - `set-bookmark <name>` — save the view's center as a bookmark
 - `move-to-bookmark <name>` — move the focused window to a bookmark
+- `go-to-face <face>` — show cube face <face> (1-6 or a [faces] label; needs [faces] enabled)
+- `next-face` — rotate the cube one face forward (yaw right)
+- `prev-face` — rotate the cube one face backward (yaw left)
+- `last-face` — return to the previously shown face
+- `move-to-face <face> [follow]` — move the focused window to a face (clusters included with follow semantics per docs/6d)
+- `rotate-cube <dir>` — quarter-turn the cube: right, left, up or down
 - `zoom-to-fit` — zoom out to show every window
 - `zoom-to-fit-snapped` — zoom to the focused window's snap cluster
 - `toggle-fullscreen` — toggle the focused window fullscreen

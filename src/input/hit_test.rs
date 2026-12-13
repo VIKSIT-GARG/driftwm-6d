@@ -98,7 +98,11 @@ impl DriftWm {
         point: Point<f64, Logical>,
         mut skip: impl FnMut(&Window) -> bool,
     ) -> Option<(&Window, Point<f64, Logical>)> {
+        let shown_face = self.focused_face();
         for entry in self.stage.entries().rev() {
+            if self.faces_enabled() && entry.face != shown_face {
+                continue;
+            }
             match entry.window {
                 StageWindow::Suspended(s) => {
                     if self
@@ -169,8 +173,12 @@ impl DriftWm {
         mut accept: impl FnMut(&StageWindow, HitKind) -> bool,
     ) -> Option<(StageWindow, HitKind)> {
         let active = self.active_output();
+        let shown_face = self.focused_face();
 
         for entry in self.stage.entries().rev() {
+            if self.faces_enabled() && entry.face != shown_face {
+                continue;
+            }
             let element = entry.window;
             match element {
                 StageWindow::Suspended(s) => {
@@ -354,8 +362,12 @@ impl DriftWm {
         let bar_height = self.config.decorations.title_bar_height;
         let border_width = driftwm::config::DecorationConfig::RESIZE_BORDER_WIDTH;
         let active_output = self.active_output();
+        let shown_face = self.focused_face();
 
         for entry in self.stage.entries().rev() {
+            if self.faces_enabled() && entry.face != shown_face {
+                continue;
+            }
             let Some(window) = entry.window.client() else {
                 continue;
             };
@@ -638,9 +650,13 @@ impl DriftWm {
         pos: Point<f64, smithay::utils::Logical>,
     ) -> Option<(DecoTarget, DecorationHit)> {
         let active = self.active_output();
+        let shown_face = self.focused_face();
 
         // Iterate in z-order (topmost first, matching stage.entries().rev())
         for entry in self.stage.entries().rev() {
+            if self.faces_enabled() && entry.face != shown_face {
+                continue;
+            }
             let window = match entry.window {
                 StageWindow::Suspended(s) => {
                     if let Some(hit) = self.suspended_decoration_hit(s, entry.position, pos) {
@@ -797,35 +813,39 @@ impl DriftWm {
     /// the answer is the same whichever of the two the pointer is really over.
     pub(super) fn resize_margin_under(&self, pos: Point<f64, Logical>) -> bool {
         let active = self.active_output();
+        let shown_face = self.focused_face();
         let border_width = driftwm::config::DecorationConfig::RESIZE_BORDER_WIDTH;
 
-        self.stage.entries().any(|entry| match entry.window {
-            StageWindow::Suspended(s) => crate::decorations::resize_edge_at(
-                pos,
-                entry.position.to_f64(),
-                s.size.get(),
-                self.config.decorations.title_bar_height,
-                border_width,
-            )
-            .is_some(),
-            StageWindow::Client(w) => {
-                let Some(wl_surface) = w.wl_surface() else {
-                    return false;
-                };
-                // The same skips the decoration walk makes: a pinned window
-                // hit-tests in screen space, an off-output fullscreen window is
-                // not visible here, and one awaiting a deferred adopt is not
-                // drawn at all.
-                if entry.pinned
-                    || self.fullscreen_on_other_output(&wl_surface, &active)
-                    || self.root_hidden_by_deferred_adopt(&wl_surface)
-                {
-                    return false;
+        self.stage
+            .entries()
+            .filter(|entry| !self.faces_enabled() || entry.face == shown_face)
+            .any(|entry| match entry.window {
+                StageWindow::Suspended(s) => crate::decorations::resize_edge_at(
+                    pos,
+                    entry.position.to_f64(),
+                    s.size.get(),
+                    self.config.decorations.title_bar_height,
+                    border_width,
+                )
+                .is_some(),
+                StageWindow::Client(w) => {
+                    let Some(wl_surface) = w.wl_surface() else {
+                        return false;
+                    };
+                    // The same skips the decoration walk makes: a pinned window
+                    // hit-tests in screen space, an off-output fullscreen window is
+                    // not visible here, and one awaiting a deferred adopt is not
+                    // drawn at all.
+                    if entry.pinned
+                        || self.fullscreen_on_other_output(&wl_surface, &active)
+                        || self.root_hidden_by_deferred_adopt(&wl_surface)
+                    {
+                        return false;
+                    }
+                    self.resize_margin_hit_for(w, entry.position.to_f64(), pos)
+                        .is_some()
                 }
-                self.resize_margin_hit_for(w, entry.position.to_f64(), pos)
-                    .is_some()
-            }
-        })
+            })
     }
 
     /// The screen-pinned window whose resize margin covers `screen_pos`,

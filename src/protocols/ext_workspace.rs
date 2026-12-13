@@ -49,6 +49,10 @@ enum PendingOp {
 
 pub struct ExtWorkspaceManagerState {
     display: DisplayHandle,
+    /// Structural mode (DriftWM-6D faces): the advertised names are the
+    /// six fixed cube faces, so no create/remove capabilities are
+    /// offered. Set from config at startup/reload and by `refresh`.
+    pub structural: bool,
     instances: Vec<ManagerInstance>,
     /// Bookmark names last advertised as workspaces — the diff baseline for
     /// `refresh` and the hydration list for `bind`.
@@ -87,6 +91,7 @@ impl ExtWorkspaceManagerState {
         display.create_global::<D, ExtWorkspaceManagerV1, _>(VERSION, global_data);
         Self {
             display: display.clone(),
+            structural: false,
             instances: Vec::new(),
             workspaces: BTreeSet::new(),
             active: None,
@@ -104,6 +109,7 @@ fn create_workspace_handle<D>(
     client: &Client,
     inst: &mut ManagerInstance,
     name: &str,
+    structural: bool,
 ) where
     D: Dispatch<ExtWorkspaceHandleV1, ()> + 'static,
 {
@@ -116,7 +122,11 @@ fn create_workspace_handle<D>(
     // The registry key is unique and stable, so it doubles as the protocol id.
     handle.id(name.to_owned());
     handle.name(name.to_owned());
-    handle.capabilities(WorkspaceCapabilities::Activate | WorkspaceCapabilities::Remove);
+    handle.capabilities(if structural {
+        WorkspaceCapabilities::Activate
+    } else {
+        WorkspaceCapabilities::Activate | WorkspaceCapabilities::Remove
+    });
     handle.state(State::empty());
     if let Some(group) = &inst.group {
         group.workspace_enter(&handle);
@@ -138,9 +148,11 @@ pub fn refresh<D>(
     bookmarks: &BTreeMap<String, [f64; 2]>,
     active: Option<&str>,
     outputs: &[Output],
+    structural: bool,
 ) where
     D: Dispatch<ExtWorkspaceHandleV1, ()> + 'static,
 {
+    ws_state.structural = structural;
     let live: BTreeSet<String> = bookmarks.keys().cloned().collect();
     let created: Vec<String> = live.difference(&ws_state.workspaces).cloned().collect();
     let removed: Vec<String> = ws_state.workspaces.difference(&live).cloned().collect();
@@ -202,7 +214,7 @@ pub fn refresh<D>(
             }
         }
         for name in &created {
-            create_workspace_handle::<D>(&display, &client, inst, name);
+            create_workspace_handle::<D>(&display, &client, inst, name, structural);
             changed = true;
         }
         if active_changed {
@@ -282,6 +294,7 @@ where
         let manager = data_init.init(resource, ());
         let outputs = state.ext_workspace_outputs();
         let ws_state = state.ext_workspace_state();
+        let structural = ws_state.structural;
 
         let Ok(group) = client.create_resource::<ExtWorkspaceGroupHandleV1, _, D>(
             handle,
@@ -293,7 +306,11 @@ where
             return;
         };
         manager.workspace_group(&group);
-        group.capabilities(GroupCapabilities::CreateWorkspace);
+        group.capabilities(if structural {
+            GroupCapabilities::empty()
+        } else {
+            GroupCapabilities::CreateWorkspace
+        });
 
         let mut inst = ManagerInstance {
             manager: manager.clone(),
@@ -312,7 +329,7 @@ where
 
         let names: Vec<String> = ws_state.workspaces.iter().cloned().collect();
         for name in &names {
-            create_workspace_handle::<D>(handle, client, &mut inst, name);
+            create_workspace_handle::<D>(handle, client, &mut inst, name, structural);
         }
         if let Some(active) = ws_state.active.as_deref()
             && let Some(workspace) = inst.workspaces.get(active)

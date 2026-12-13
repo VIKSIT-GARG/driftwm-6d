@@ -378,6 +378,15 @@ pub(crate) fn compose_capture_elements(
         if isolate.is_some_and(|target| target != element) {
             continue;
         }
+        // Whole-canvas captures render the focused output's shown face
+        // (DriftWM-6D); an isolated element capture bypasses the filter.
+        if isolate.is_none()
+            && state.faces_enabled()
+            && !state.stage.is_pinned(element)
+            && state.stage.face_of(element) != Some(state.focused_face())
+        {
+            continue;
+        }
         let window = match element {
             StageWindow::Client(w) => w,
             StageWindow::Suspended(s) => {
@@ -645,6 +654,14 @@ pub fn compose_frame(
     #[cfg(feature = "profile-with-tracy")]
     let (mut visible_windows, mut shadow_elems) = (0u32, 0u32);
     for element in state.stage.windows().rev() {
+        // Cube faces (DriftWM-6D): this output draws only its shown face.
+        // Pinned windows are screen-space and draw on every face.
+        if state.faces_enabled()
+            && !state.stage.is_pinned(element)
+            && state.stage.face_of(element) != Some(state.active_face_of(output))
+        {
+            continue;
+        }
         let window = match element {
             StageWindow::Client(w) => w,
             StageWindow::Suspended(s) => {

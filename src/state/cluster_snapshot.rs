@@ -324,9 +324,13 @@ impl DriftWm {
         movable_only: bool,
     ) -> Vec<(StageWindow, driftwm::layout::snap::SnapRect)> {
         let widgets = primary.is_widget();
+        let primary_face = self.stage.face_of(primary);
         self.stage
             .windows()
             .filter(|w| w.is_widget() == widgets)
+            // Snapping/clustering never cross cube faces (DriftWM-6D):
+            // rects on another face share coordinates but not a plane.
+            .filter(|w| !self.faces_enabled() || self.stage.face_of(*w) == primary_face)
             .filter(|w| !movable_only || !w.widget_is_immovable())
             .filter_map(|w| {
                 self.snap_rect_for_with(w, widgets)
@@ -413,8 +417,10 @@ impl DriftWm {
     pub fn all_windows_with_snap_rects(
         &self,
     ) -> Vec<(StageWindow, driftwm::layout::snap::SnapRect)> {
+        let shown_face = self.focused_face();
         self.stage
             .windows()
+            .filter(|w| !self.faces_enabled() || self.stage.face_of(*w) == Some(shown_face))
             .filter_map(|w| self.snap_rect_for(w).map(|rect| (w.clone(), rect)))
             .collect()
     }

@@ -188,6 +188,44 @@ pub fn parse_action(s: &str) -> Result<Action, String> {
                 .ok_or("move-to-bookmark requires a bookmark name")?;
             Ok(Action::MoveToBookmark(name.to_string()))
         }
+        "go-to-face" => {
+            let name = arg
+                .filter(|a| !a.is_empty())
+                .ok_or("go-to-face requires a face number (1-6) or label")?;
+            Ok(Action::GoToFace(name.to_string()))
+        }
+        "next-face" => Ok(Action::NextFace),
+        "prev-face" => Ok(Action::PrevFace),
+        "last-face" => Ok(Action::LastFace),
+        "move-to-face" => {
+            let arg = arg.ok_or("move-to-face requires a face number (1-6) or label")?;
+            let (target, follow) = match arg.rsplit_once(char::is_whitespace) {
+                Some((head, "follow")) if !head.trim().is_empty() => (head.trim(), true),
+                _ => (arg.trim(), false),
+            };
+            if target.is_empty() {
+                return Err("move-to-face requires a face number (1-6) or label".into());
+            }
+            Ok(Action::MoveToFace {
+                target: target.to_string(),
+                follow,
+            })
+        }
+        "rotate-cube" => {
+            let dir = match arg.map(str::trim) {
+                Some("right") => crate::faces::CubeDir::YawRight,
+                Some("left") => crate::faces::CubeDir::YawLeft,
+                Some("up") => crate::faces::CubeDir::PitchUp,
+                Some("down") => crate::faces::CubeDir::PitchDown,
+                other => {
+                    return Err(format!(
+                        "rotate-cube: expected right, left, up or down, got '{:?}'",
+                        other.unwrap_or("")
+                    ));
+                }
+            };
+            Ok(Action::RotateCube(dir))
+        }
         "zoom-in" => Ok(Action::ZoomIn),
         "zoom-out" => Ok(Action::ZoomOut),
         "zoom-reset" => Ok(Action::ZoomReset),
@@ -279,15 +317,21 @@ pub const ACTION_NAMES: &[(&str, &str)] = &[
     ("focus-center", "focus-center"),
     ("focus-nearest", "focus-nearest up"),
     ("go-to-bookmark", "go-to-bookmark 1"),
+    ("go-to-face", "go-to-face 1"),
     ("grow-window", "grow-window up"),
     ("home-toggle", "home-toggle"),
+    ("last-face", "last-face"),
     ("move-to-bookmark", "move-to-bookmark 1"),
+    ("move-to-face", "move-to-face 2"),
     ("move-to-snap", "move-to-snap up"),
+    ("next-face", "next-face"),
     ("nudge-window", "nudge-window up"),
     ("pan-viewport", "pan-viewport up"),
+    ("prev-face", "prev-face"),
     ("quit", "quit"),
     ("reload-config", "reload-config"),
     ("resize-to-snap", "resize-to-snap right"),
+    ("rotate-cube", "rotate-cube right"),
     ("send-cursor-to-output", "send-cursor-to-output up"),
     ("send-to-output", "send-to-output up"),
     ("set-bookmark", "set-bookmark 1"),
@@ -675,6 +719,12 @@ mod tests {
             Action::GoToBookmark(_) => "go-to-bookmark",
             Action::SetBookmark(_) => "set-bookmark",
             Action::MoveToBookmark(_) => "move-to-bookmark",
+            Action::GoToFace(_) => "go-to-face",
+            Action::NextFace => "next-face",
+            Action::PrevFace => "prev-face",
+            Action::LastFace => "last-face",
+            Action::MoveToFace { .. } => "move-to-face",
+            Action::RotateCube(_) => "rotate-cube",
             Action::ZoomIn => "zoom-in",
             Action::ZoomOut => "zoom-out",
             Action::ZoomReset => "zoom-reset",

@@ -72,9 +72,6 @@ pub fn refresh_ext_workspaces(state: &mut crate::state::DriftWm) {
         }
     }
 
-    let active = state
-        .active_output()
-        .and_then(|o| output_state(&o).active_bookmark.clone());
     // Only outputs with a live wl_output global can carry group enters; the
     // virtual placeholders left by a full disconnect have none.
     let live_outputs: Vec<Output> = outputs
@@ -82,11 +79,34 @@ pub fn refresh_ext_workspaces(state: &mut crate::state::DriftWm) {
         .filter(|o| !state.disconnected_outputs.contains(&o.name()))
         .cloned()
         .collect();
+    // Cube faces (DriftWM-6D): while faces are enabled the six labels are
+    // the exported workspaces and the focused output's face is `active`;
+    // bookmarks remain the export otherwise. The protocol projects one
+    // active bit — per-output face truth is on IPC (`active_face`).
+    let (registry, active, structural) = if state.faces_enabled() {
+        let map: std::collections::BTreeMap<String, [f64; 2]> = driftwm::faces::FaceId::ALL
+            .into_iter()
+            .map(|f| (state.face_label(f), [0.0, 0.0]))
+            .collect();
+        let active = state
+            .active_output()
+            .map(|o| state.face_label(state.active_face_of(&o)));
+        (map, active, true)
+    } else {
+        let active = state
+            .active_output()
+            .and_then(|o| output_state(&o).active_bookmark.clone());
+        (state.bookmarks.clone(), active, false)
+    };
+    // Tier-driven process policy follows the same per-frame cadence; the
+    // reconcile is diff-only, so idle frames emit no ops.
+    state.reconcile_resource_controller();
     driftwm::protocols::ext_workspace::refresh::<crate::state::DriftWm>(
         &mut state.ext_workspace_state,
-        &state.bookmarks,
+        &registry,
         active.as_deref(),
         &live_outputs,
+        structural,
     );
 }
 
@@ -266,10 +286,21 @@ pub fn post_render(state: &mut crate::state::DriftWm, output: &Output) {
         bbox.loc += (loc - window.geometry().loc).to_f64();
         let on_screen = visible_rect.overlaps(bbox);
 
+        // Cube-face tiers (DriftWM-6D): windows on Quiet+ faces keep a
+        // stretched heartbeat instead of the stock 995 ms off-screen floor.
+        // Visible faces stay Active-tier by construction, so on-screen
+        // windows are never stretched.
+        let throttle = if state.faces_enabled() {
+            state
+                .face_tier(state.face_of_element(window))
+                .frame_throttle()
+        } else {
+            FRAME_CALLBACK_THROTTLE
+        };
         window.send_frame(
             output,
             time,
-            Some(FRAME_CALLBACK_THROTTLE),
+            Some(throttle),
             frame_callback_filter(output, on_screen),
         );
     }

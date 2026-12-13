@@ -94,6 +94,14 @@ pub struct SessionStore {
     /// The bookmark registry read from the file at startup, stashed
     /// unconditionally (mirrors `durable_cameras`).
     pub(crate) durable_bookmarks: BTreeMap<String, [f64; 2]>,
+    /// Per-(output, face) views read at startup (DriftWM-6D), bounded on
+    /// load like `durable_bookmarks`.
+    pub(crate) durable_face_views: Vec<driftwm::session::SessionFaceView>,
+    /// Active face per output name read at startup (DriftWM-6D).
+    pub(crate) durable_active_faces: BTreeMap<String, u8>,
+    /// Face renames read at startup (DriftWM-6D), stashed so a faces-off
+    /// session carries them forward instead of dropping them.
+    pub(crate) durable_face_labels: Vec<driftwm::session::SessionFaceLabel>,
     /// The stand-in that materialized from the focused entry, waiting for
     /// `apply_restored_focus` to hand it the focus once the boot outputs exist.
     /// Survives a refused hand-over: the write side re-emits the flag for it
@@ -207,6 +215,43 @@ impl DriftWm {
                 self.bookmarks.insert(name, value);
             }
         }
+        // Cube-face durable state (DriftWM-6D): views/active faces are
+        // bounded like bookmarks (a hand-edited file must not seed a
+        // non-finite camera); renames apply over the config labels and
+        // are stashed so a faces-off session carries them forward.
+        self.session_store.durable_face_views = envelope
+            .face_views
+            .iter()
+            .filter(|v| {
+                v.camera[0].is_finite()
+                    && v.camera[1].is_finite()
+                    && valid_canvas_point(v.camera[0], v.camera[1])
+                    && v.zoom.is_finite()
+                    && (driftwm::canvas::MIN_ZOOM_FLOOR..=driftwm::canvas::MAX_ZOOM)
+                        .contains(&v.zoom)
+            })
+            .cloned()
+            .collect();
+        self.session_store.durable_active_faces = envelope
+            .active_faces
+            .iter()
+            .map(|(name, f)| (name.clone(), driftwm::faces::FaceId::clamped(*f).0))
+            .collect();
+        self.session_store.durable_face_labels = envelope.face_labels.clone();
+        for saved in &envelope.face_labels {
+            let face = driftwm::faces::FaceId::clamped(saved.face);
+            let label = saved.label.trim();
+            if label.is_empty() || label.chars().count() > 64 {
+                continue;
+            }
+            let collides = driftwm::faces::FaceId::ALL
+                .into_iter()
+                .filter(|f| *f != face)
+                .any(|f| self.face_label(f).eq_ignore_ascii_case(label));
+            if !collides {
+                self.face_state.label_overrides[face.index()] = Some(label.to_string());
+            }
+        }
     }
 
     /// Recreate one saved window as a dormant suspended stand-in at its canvas
@@ -226,6 +271,7 @@ impl DriftWm {
             entry.position[1],
             frame,
         ));
+        let face = driftwm::faces::FaceId::clamped(entry.face);
         let sid = SuspendedId(self.next_suspended_id);
         self.next_suspended_id += 1;
         let identity = AppIdentity {
@@ -243,7 +289,7 @@ impl DriftWm {
         *s.relaunch_command.borrow_mut() = entry
             .relaunch_command
             .and_then(|argv| RelaunchCommand::new(argv, entry.relaunch_label));
-        self.map_window(StageWindow::Suspended(s), loc, false);
+        self.map_window_on_face(StageWindow::Suspended(s), loc, false, face);
         sid
     }
 
@@ -606,6 +652,7 @@ impl DriftWm {
             if let Some(s) = window.suspended() {
                 let loc = self.stage.position_of(window).unwrap_or_default() + offset(window);
                 let mut entry = suspended_entry(s, loc, self.suspended_chrome());
+                entry.face = self.face_of_element(window).0;
                 // `pending_focus` is `None` whenever anything holds focus, so
                 // the two sources can never flag two entries.
                 entry.focused = has_focus || pending_focus == Some(s.id);
@@ -658,6 +705,9 @@ impl DriftWm {
             } else {
                 self.session_store.durable_bookmarks.clone()
             },
+            face_views: self.face_views_for_save(),
+            active_faces: self.active_faces_for_save(),
+            face_labels: self.face_labels_for_save(),
         }
     }
 
@@ -755,6 +805,7 @@ impl DriftWm {
             focused: false,
             relaunch_command,
             relaunch_label,
+            face: self.stage.face_of(client).unwrap_or_default().0,
         }
     }
 
@@ -790,6 +841,70 @@ impl DriftWm {
     /// `DriftWm::unplugged_cameras`), or the one the file held at startup for
     /// an output not seen since. The runtime state file drops an unmapped
     /// output; this one keeps it for the next login.
+    /// Per-(output, face) views for the envelope (DriftWM-6D): the live
+    /// view for each output's active face plus every stashed slot.
+    /// Empty while faces are disabled, so stock files stay stock.
+    fn face_views_for_save(&self) -> Vec<driftwm::session::SessionFaceView> {
+        if !self.faces_enabled() {
+            return Vec::new();
+        }
+        let mut views = Vec::new();
+        for output in self.space.outputs() {
+            let os = output_state(output);
+            for (face, slot) in os.face_cameras.iter().enumerate() {
+                if let Some((cam, zoom)) = slot {
+                    views.push(driftwm::session::SessionFaceView {
+                        output: output.name(),
+                        face: face as u8,
+                        camera: [cam.x, cam.y],
+                        zoom: *zoom,
+                    });
+                }
+            }
+            views.push(driftwm::session::SessionFaceView {
+                output: output.name(),
+                face: os.active_face.0,
+                camera: [os.camera.x, os.camera.y],
+                zoom: os.zoom,
+            });
+        }
+        views
+    }
+
+    fn active_faces_for_save(&self) -> BTreeMap<String, u8> {
+        if !self.faces_enabled() {
+            return BTreeMap::new();
+        }
+        self.space
+            .outputs()
+            .map(|o| {
+                let os = output_state(o);
+                (o.name(), os.active_face.0)
+            })
+            .collect()
+    }
+
+    /// Live renames win; with none, the startup stash carries forward —
+    /// a faces-off session must not destroy saved labels either.
+    fn face_labels_for_save(&self) -> Vec<driftwm::session::SessionFaceLabel> {
+        let live: Vec<driftwm::session::SessionFaceLabel> = driftwm::faces::FaceId::ALL
+            .into_iter()
+            .filter_map(|f| {
+                self.face_state.label_overrides[f.index()]
+                    .as_ref()
+                    .map(|label| driftwm::session::SessionFaceLabel {
+                        face: f.0,
+                        label: label.clone(),
+                    })
+            })
+            .collect();
+        if live.is_empty() {
+            self.session_store.durable_face_labels.clone()
+        } else {
+            live
+        }
+    }
+
     fn per_output_cameras(&self) -> BTreeMap<String, SessionOutput> {
         let mut outputs = BTreeMap::new();
         for output in self.space.outputs() {
@@ -835,6 +950,7 @@ fn suspended_entry(s: &SuspendedWindow, loc: CanvasLoc, chrome: Chrome) -> Sessi
         focused: false,
         relaunch_command,
         relaunch_label,
+        face: 0,
     }
 }
 
@@ -1026,6 +1142,7 @@ mod tests {
             focused: false,
             relaunch_command: None,
             relaunch_label: None,
+            face: 0,
         }
     }
 

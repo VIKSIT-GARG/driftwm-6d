@@ -241,6 +241,7 @@ impl DriftWm {
                     suspended: true,
                     mode: self.window_mode(window),
                     pid: None,
+                    face: self.face_of_element(window).0,
                 });
                 continue;
             }
@@ -288,6 +289,7 @@ impl DriftWm {
                 suspended: false,
                 mode: self.window_mode(window),
                 pid: self.client_pid(&surface),
+                face: self.face_of_element(window).0,
             });
         }
         // Focused window first, so consumers can read windows[0] as the focused one.
@@ -833,6 +835,7 @@ mod tests {
             suspended: false,
             mode: WindowMode::Normal,
             pid: None,
+            face: 0,
         }
     }
 
