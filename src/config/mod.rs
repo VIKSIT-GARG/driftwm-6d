@@ -624,6 +624,10 @@ impl Config {
         };
 
         let mut tap_bindings: HashMap<Modifiers, Action> = HashMap::new();
+        // Combos the user explicitly bound or unbound ("none"): faces
+        // default injection below must not resurrect or override them.
+        let mut user_key_combos: std::collections::HashSet<KeyCombo> =
+            std::collections::HashSet::new();
         if let Some(user_bindings) = raw.keybindings {
             for (key_str, action_str) in &user_bindings {
                 // A bare modifier chord (no keysym) is a tap-modifier binding.
@@ -650,6 +654,7 @@ impl Config {
                 match parse_key_combo(key_str, mod_key) {
                     Ok(mut combo) => {
                         combo.normalize();
+                        user_key_combos.insert(combo.clone());
                         if action_str == "none" {
                             bindings.remove(&combo);
                         } else {
@@ -666,6 +671,33 @@ impl Config {
                         }
                     }
                     Err(e) => warn_and_collect!("config: invalid key binding '{key_str}': {e}"),
+                }
+            }
+        }
+
+        // Faces (DriftWM-6D): with faces enabled, Super+1..6 are the
+        // direct face switches. They replace the Super+1..4 bookmark
+        // defaults only where the user left the combo untouched (an
+        // explicit bind or "none" unbind wins), and never appear when
+        // key defaults are disabled or faces are off.
+        if !disable_keys && raw.faces.enabled == Some(true) {
+            use smithay::input::keyboard::{Keysym, keysyms};
+            for n in 1..=6u32 {
+                let sym = match n {
+                    1 => keysyms::KEY_1,
+                    2 => keysyms::KEY_2,
+                    3 => keysyms::KEY_3,
+                    4 => keysyms::KEY_4,
+                    5 => keysyms::KEY_5,
+                    _ => keysyms::KEY_6,
+                };
+                let mut combo = KeyCombo {
+                    modifiers: mod_key.base(),
+                    sym: Keysym::from(sym),
+                };
+                combo.normalize();
+                if !user_key_combos.contains(&combo) {
+                    bindings.insert(combo, Action::GoToFace(n.to_string()));
                 }
             }
         }

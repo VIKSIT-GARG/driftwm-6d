@@ -408,6 +408,67 @@ fn cube_scrub_rotates_on_decisive_swipe() {
 }
 
 #[test]
+fn go_to_face_numbers_land_on_the_matching_faces() {
+    let mut f = Fixture::with_config(faces_config());
+    f.add_output(1, (1920, 1080));
+    // 1-based user numbering maps onto 0-based FaceIds: Super+1 is the
+    // first face (Focus), Super+6 the last (Scratch).
+    for n in 1..=6u32 {
+        f.state().execute_action(&Action::GoToFace(n.to_string()));
+        assert_eq!(
+            active_face(&mut f),
+            FaceId::from_index((n - 1) as usize).unwrap(),
+            "Super+{n} landed on the wrong face"
+        );
+    }
+}
+
+#[test]
+fn go_to_current_face_is_a_noop() {
+    let mut f = Fixture::with_config(faces_config());
+    f.add_output(1, (1920, 1080));
+    f.state().switch_face(FaceId::RIGHT);
+    park_view(&mut f, Point::from((777.0, 555.0)), 0.75);
+
+    f.state().execute_action(&Action::GoToFace("2".into()));
+    assert_eq!(active_face(&mut f), FaceId::RIGHT);
+    let output = f.state().active_output().unwrap();
+    let os = output_state(&output);
+    assert_eq!((os.camera.x, os.camera.y, os.zoom), (777.0, 555.0, 0.75));
+    drop(os);
+    assert!(
+        f.state().face_state.pending_cube.is_none(),
+        "selecting the current face must not queue a transition"
+    );
+    assert!(f.state().face_state.cube_transition.is_none());
+}
+
+#[test]
+fn super_digit_keys_switch_faces_through_the_keyboard_path() {
+    use super::input_backend::{key_press, key_release};
+
+    const KEY_LEFTMETA: u32 = 125;
+    // evdev codes: KEY_1..KEY_6 = 2..7.
+    let mut f = Fixture::with_config(faces_config());
+    f.add_output(1, (1920, 1080));
+
+    let super_digit = |f: &mut Fixture, evdev: u32| {
+        key_press(f, KEY_LEFTMETA);
+        key_press(f, evdev);
+        key_release(f, evdev);
+        key_release(f, KEY_LEFTMETA);
+        f.dispatch();
+    };
+
+    super_digit(&mut f, 3); // Super+2
+    assert_eq!(active_face(&mut f), FaceId::RIGHT);
+    super_digit(&mut f, 7); // Super+6
+    assert_eq!(active_face(&mut f), FaceId::BOTTOM);
+    super_digit(&mut f, 2); // Super+1
+    assert_eq!(active_face(&mut f), FaceId::FRONT);
+}
+
+#[test]
 fn session_round_trips_face_and_legacy_defaults_to_front() {
     let tmp = TempDir::new();
     let path = tmp.path().join("session.json");

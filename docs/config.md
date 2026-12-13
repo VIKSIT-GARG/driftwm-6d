@@ -101,7 +101,7 @@ Six independent infinite canvases arranged as a cube (DriftWM-6D). Off by defaul
 
 Default: `false`
 
-Turn the six-face cube on. Windows opened while a face is shown belong to that face; move-window-to-face moves the focused window across.
+Turn the six-face cube on. Windows opened while a face is shown belong to that face; move-window-to-face moves the focused window across. Enabling faces also binds Super+1..6 (the configured mod key) to switch directly to faces 1-6, replacing the Super+1..4 go-to-bookmark defaults unless you bind those combos yourself (explicit binds and "none" win).
 
 ### `names`
 

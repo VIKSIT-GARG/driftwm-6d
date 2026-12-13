@@ -8,7 +8,7 @@ Face actions are no-ops while `[faces] enabled = false`.
 
 | Binding | Action |
 |---|---|
-| `Super+Alt+1..6` | `go-to-face` — show that face on the focused output |
+| `Super+1..6` | `go-to-face` — show that face on the focused output (default only while `[faces] enabled = true`; replaces the Super+1..4 bookmark defaults then, unless you bind those combos yourself) |
 | `Super+Alt+Shift+1..6` | `move-to-face` — move focused window (+ snap cluster) there |
 | `Super+Alt+Tab` | `last-face` — back to the previously shown face |
 | `Super+Alt+-` / `Super+Alt+=` | `prev-face` / `next-face` (yaw) |
@@ -34,3 +34,12 @@ Status: scrub logic is fixture-verified; a physical-trackpad run is
 **not yet runtime verified** (synthetic input into the host session
 is deliberately avoided — try it in the sandbox window, where your
 own trackpad works normally).
+
+Super+1..6: verified through the fixture keyboard path (real
+`on_keyboard` dispatch with synthetic evdev keysyms) and config
+lookup tests. A *physical* Super+digit press inside the nested
+window is **not verified**: the host compositor (Niri) intercepts
+Super+number for its own workspaces before the nested window ever
+sees it. On a real driftwm-6d session (udev backend) there is no
+host compositor in the way; in the sandbox, use Super+Alt+1..6
+(custom-bound) or `msg face --switch` to reach faces by hand.
