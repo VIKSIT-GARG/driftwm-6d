@@ -1,4 +1,12 @@
-<h1 align="center"><img alt="driftwm" src="assets/logo.jpg" width="500"></h1>
+# DriftWM-6D
+
+An experimental [driftwm](https://github.com/malbiruk/driftwm) fork with
+six independent canvases connected by a rotating cube.
+
+[Run DriftWM-6D](#driftwm-6d-experimental-this-branch) ·
+[Try Tidal Atlas](#tidal-atlas) · [Watch the demo](docs/6d/media/tidal-atlas.mp4)
+
+<h2 align="center"><img alt="driftwm" src="assets/logo.jpg" width="500"></h2>
 <p align="center">A trackpad-first infinite canvas Wayland compositor.</p>
 <p align="center">
     <a href="https://github.com/malbiruk/driftwm/blob/main/LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
@@ -614,6 +622,29 @@ scripts/6d/cleanup.sh
 Design, status, benchmarks, and known limitations live in
 [`docs/6d/`](docs/6d/). The host session, real config, and the
 original repository are untouched by the sandbox scripts.
+
+### Tidal Atlas
+
+Tidal Atlas pairs a contour-map canvas with a live face switcher and
+matching Alacritty and Fuzzel themes.
+
+[Watch the demo](docs/6d/media/tidal-atlas.mp4)
+
+![Tidal Atlas nested DriftWM-6D desktop](docs/6d/media/tidal-atlas.png)
+
+Install Alacritty, Fuzzel, and Python 3 with PyGObject and GTK 3 bindings
+for the panel. Adwaita Sans and JetBrains Mono Nerd Font are the theme's
+preferred fonts. From a Wayland terminal in the checkout, run:
+
+```bash
+scripts/6d/setup-sandbox.sh --tidal-atlas
+scripts/6d/build.sh --release
+scripts/6d/run-nested.sh --release --tidal-atlas
+```
+
+Select a face from the top panel. Super+Return opens the terminal and
+Super+D opens the launcher. Run `scripts/6d/cleanup.sh` to stop the
+sandbox session.
 
 ## Contributing
 

@@ -7,8 +7,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
 [ -n "$HOST_WAYLAND_DISPLAY" ] || s6d_die "no host WAYLAND_DISPLAY; run inside a Wayland session"
 BIN="$S6D_TARGET/debug/driftwm"
-[ "${1:-}" = "--release" ] && BIN="$S6D_TARGET/release/driftwm"
+for flag in "$@"; do
+  case "$flag" in
+    --release) BIN="$S6D_TARGET/release/driftwm" ;;
+    --tidal-atlas) S6D_CONFIG="$S6D_SANDBOX/config/driftwm/tidal-atlas.toml" ;;
+    *) s6d_die "usage: $0 [--release] [--tidal-atlas]" ;;
+  esac
+done
 [ -x "$BIN" ] || s6d_die "no binary at $BIN — run scripts/6d/build.sh first"
+[ -f "$S6D_CONFIG" ] || s6d_die "no config at $S6D_CONFIG — run scripts/6d/setup-sandbox.sh with the same profile first"
 mkdir -p "$S6D_LOGS" "$S6D_SANDBOX/state"
 LOG="$S6D_LOGS/nested.log"
 PIDFILE="$S6D_LOGS/nested.pid"
@@ -16,7 +23,7 @@ if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
   s6d_die "nested instance already running (pid $(cat "$PIDFILE")); see scripts/6d/cleanup.sh"
 fi
 echo "6d: launching nested DriftWM-6D (log: $LOG)"
-s6d_env "$BIN" --backend winit --config "$S6D_CONFIG" \
+s6d_env env DRIFTWM_ATLAS_BINARY="$BIN" "$BIN" --backend winit --config "$S6D_CONFIG" \
   --session-file "$S6D_SANDBOX/state/session.json" >"$LOG" 2>&1 &
 WRAP_PID=$!
 echo $WRAP_PID > "$PIDFILE"

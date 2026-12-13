@@ -1,0 +1,74 @@
+# Tidal Atlas for the DriftWM-6D sandbox.
+autostart = ['/usr/bin/python3 -I "$XDG_CONFIG_HOME/driftwm/tidal-atlas-panel.py"']
+
+[faces]
+enabled = true
+names = ["Focus", "Code", "Browser", "Media", "Communication", "Scratch"]
+default = 0
+per_output = true
+
+[faces.cube]
+enabled = true
+mode = "balanced"
+duration_ms = 580
+interactive = true
+reduced_motion = false
+texture_budget_mb = 128
+
+[faces.idle]
+enabled = true
+quiet_after_seconds = 60
+sleep_after_seconds = 300
+deep_sleep_after_seconds = 900
+process_management = false
+allow_freeze = false
+
+[faces.power]
+profile = "balanced"
+automatic = false
+
+[background]
+type = "shader"
+path = "~/tidal-atlas.glsl"
+
+[decorations]
+bg_color = "#172b32"
+fg_color = "#e4eeea"
+font = "Adwaita Sans"
+font_size = 12
+font_weight = "semibold"
+title_bar_height = 34
+title_align = "left"
+corner_radius = 10
+border_width = 1
+border_color = "#355158"
+border_color_focused = "#83d8c2"
+opacity = 0.97
+opacity_focused = 1.0
+
+[cursor]
+theme = "Adwaita"
+size = 24
+
+[keybindings]
+"mod+return" = "exec alacritty"
+"mod+d" = "exec fuzzel"
+"mod+alt+1" = "go-to-face 1"
+"mod+alt+2" = "go-to-face 2"
+"mod+alt+3" = "go-to-face 3"
+"mod+alt+4" = "go-to-face 4"
+"mod+alt+5" = "go-to-face 5"
+"mod+alt+6" = "go-to-face 6"
+
+[[window_rules]]
+app_id = "Alacritty"
+decoration = "server"
+
+[[window_rules]]
+app_id = "local.driftwm.AtlasPanel"
+decoration = "none"
+pinned_to_screen = true
+widget = true
+size = [912, 54]
+position = [0, 4000]
+restore_windows = false
