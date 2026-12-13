@@ -72,6 +72,7 @@ pub(super) struct FaceIdleFileConfig {
     pub deep_sleep_after_seconds: Option<i64>,
     pub process_management: Option<bool>,
     pub allow_freeze: Option<bool>,
+    pub no_freeze_apps: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Default)]

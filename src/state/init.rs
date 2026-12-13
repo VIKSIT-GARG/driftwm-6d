@@ -161,6 +161,7 @@ impl DriftWm {
                 client_is_unrestricted,
             );
         ext_workspace_state.structural = config.0.faces.enabled;
+        let faces_process_management = config.0.faces.idle.process_management;
         let screencopy_state = driftwm::protocols::screencopy::ScreencopyManagerState::new::<Self, _>(
             &dh,
             client_is_unrestricted,
@@ -380,7 +381,11 @@ impl DriftWm {
             session_store: super::SessionStore::default(),
             bookmarks,
             face_state: super::faces::FaceState::default(),
-            resource_controller: Box::new(super::faces::NoopController),
+            resource_controller: if faces_process_management {
+                Box::new(super::faces::CgroupController::new())
+            } else {
+                Box::new(super::faces::NoopController)
+            },
             window_focus: None,
             on_demand_layer: None,
             popup_grab: None,

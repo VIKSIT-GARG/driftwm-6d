@@ -1244,6 +1244,7 @@ impl Config {
             };
             cfg.idle.process_management = rawf.idle.process_management.unwrap_or(false);
             cfg.idle.allow_freeze = rawf.idle.allow_freeze.unwrap_or(false);
+            cfg.idle.no_freeze_apps = rawf.idle.no_freeze_apps.clone().unwrap_or_default();
             if let Some(profile) = &rawf.power.profile {
                 match PowerProfile::parse(profile) {
                     Some(p) => cfg.power.profile = p,

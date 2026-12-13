@@ -183,6 +183,12 @@ Process-level control is a separate, explicit opt-in (delegated cgroup/systemd s
 
 Default: `false`
 
+### `no_freeze_apps`
+
+Default: `[]`
+
+app_ids (case-insensitive) never frozen, whatever face they are on — music players, call apps, downloaders, anything that must keep working.
+
 ## `[faces.power]`
 
 Laptop profile: adjusts cube mode/transition length and idle thresholds together. Economy profiles only ever tighten. `automatic` reads AC/battery state on demand (no polling).

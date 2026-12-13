@@ -31,6 +31,14 @@ pub struct Satellite {
     child: Child,
 }
 
+impl Satellite {
+    /// The satellite's pid — excluded from cube resource control: it is
+    /// shared by every X11 window regardless of face.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+}
+
 /// Spawn `xwayland-satellite :N` eagerly and hand `DISPLAY=:N` to children;
 /// `export_to_session` also exports it to systemd and D-Bus. Fails soft: any
 /// error leaves `state.satellite = None` so X11 apps don't work but the

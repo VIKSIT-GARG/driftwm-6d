@@ -15,6 +15,7 @@ use smithay::wayland::seat::WaylandFocus;
 
 use driftwm::faces::{CubeDir, FACE_COUNT, FaceId, ResourceTier};
 use driftwm::stage::StageElement;
+use driftwm::window_ext::WindowExt;
 
 use super::{DriftWm, FocusTarget, StageWindow, output_state};
 
@@ -123,6 +124,126 @@ pub trait ResourceController {
 
 #[derive(Default)]
 pub struct NoopController;
+
+/// Real process-level control via a delegated cgroup v2 `driftwm-6d`
+/// child cgroup (`cgroup.freeze`). Safety rails, all load-bearing:
+///
+/// - Only reachable when `[faces.idle] process_management = true` AND
+///   `allow_freeze = true` (the reconcile gate enforces both).
+/// - A pid is acted on only when its `/proc/<pid>/environ` carries this
+///   compositor's own `XDG_RUNTIME_DIR` — during development that scopes
+///   control to sandbox test clients; host-session processes (different
+///   runtime dir) are untouchable.
+/// - Any IO error disables the controller permanently (with one log
+///   line) rather than retrying blindly; thaw is always attempted on
+///   the way out via the pid bookkeeping in `FaceState`.
+pub struct CgroupController {
+    root: std::path::PathBuf,
+    parent: std::path::PathBuf,
+    runtime_dir: String,
+    disabled: bool,
+}
+
+impl CgroupController {
+    /// Discover this process's cgroup v2 path and nest under it.
+    pub fn new() -> Self {
+        let parent = std::fs::read_to_string("/proc/self/cgroup")
+            .ok()
+            .and_then(|text| {
+                text.lines().find_map(|l| l.strip_prefix("0::")).map(|p| {
+                    std::path::PathBuf::from("/sys/fs/cgroup").join(p.trim_start_matches('/'))
+                })
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("/sys/fs/cgroup"));
+        let root = parent.join("driftwm-6d");
+        Self::with_root(
+            root,
+            parent,
+            std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(),
+        )
+    }
+
+    pub fn with_root(
+        root: std::path::PathBuf,
+        parent: std::path::PathBuf,
+        runtime_dir: String,
+    ) -> Self {
+        Self {
+            root,
+            parent,
+            runtime_dir,
+            disabled: false,
+        }
+    }
+
+    fn guard(&self, pid: u32) -> bool {
+        if self.disabled || self.runtime_dir.is_empty() {
+            return false;
+        }
+        let Ok(environ) = std::fs::read_to_string(format!("/proc/{pid}/environ")) else {
+            return false;
+        };
+        environ
+            .split('\0')
+            .any(|kv| kv == format!("XDG_RUNTIME_DIR={}", self.runtime_dir))
+    }
+
+    fn disable(&mut self, what: &str, err: &std::io::Error) {
+        if !self.disabled {
+            tracing::warn!(
+                "cube cgroup controller disabled ({what}: {err}); falling back to no process control"
+            );
+        }
+        self.disabled = true;
+    }
+}
+
+impl Default for CgroupController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ResourceController for CgroupController {
+    fn apply(&mut self, op: ResourceOp) {
+        match op {
+            ResourceOp::FreezePid(pid) => {
+                if !self.guard(pid) {
+                    return;
+                }
+                if let Err(e) = std::fs::create_dir_all(&self.root) {
+                    self.disable("create cgroup", &e);
+                    return;
+                }
+                if let Err(e) = std::fs::write(self.root.join("cgroup.procs"), format!("{pid}\n")) {
+                    self.disable("move pid into cgroup", &e);
+                    return;
+                }
+                if let Err(e) = std::fs::write(self.root.join("cgroup.freeze"), "1") {
+                    self.disable("freeze cgroup", &e);
+                    let _ = std::fs::write(self.parent.join("cgroup.procs"), format!("{pid}\n"));
+                }
+            }
+            ResourceOp::ThawPid(pid) => {
+                // Always attempted, even when disabled: a thaw that fails
+                // silently strands a process, a thaw that errors loudly
+                // at least shows in the log.
+                match std::fs::write(self.root.join("cgroup.freeze"), "0") {
+                    Ok(()) => {
+                        let _ =
+                            std::fs::write(self.parent.join("cgroup.procs"), format!("{pid}\n"));
+                    }
+                    Err(e) => self.disable("thaw cgroup", &e),
+                }
+            }
+            ResourceOp::WakeFace(_) => {}
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        "cgroup"
+    }
+}
 
 impl ResourceController for NoopController {
     fn apply(&mut self, _op: ResourceOp) {}
@@ -709,6 +830,34 @@ impl DriftWm {
             if pid == own || pids.contains(&pid) {
                 continue;
             }
+            // The satellite serves every X11 window; freezing it would
+            // freeze them all (and their selections) at once.
+            if self.satellite.as_ref().is_some_and(|s| s.pid() == pid) {
+                continue;
+            }
+            if self.config.faces.idle.no_freeze_apps.iter().any(|a| {
+                w.app_id_or_class()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(a))
+            }) {
+                continue;
+            }
+            // A process whose windows span faces inherits the most
+            // conservative reading: never touch shared processes.
+            let mut faces_seen: Vec<FaceId> = Vec::new();
+            for other in self.stage.windows() {
+                let StageWindow::Client(ow) = other else {
+                    continue;
+                };
+                if self.window_pid(ow) == Some(pid) {
+                    let f = self.face_of_element(other);
+                    if !faces_seen.contains(&f) {
+                        faces_seen.push(f);
+                    }
+                }
+            }
+            if faces_seen.len() > 1 {
+                continue;
+            }
             let shared_with_visible = self.stage.windows().any(|other| {
                 let StageWindow::Client(ow) = other else {
                     return false;
@@ -794,5 +943,49 @@ mod tests {
         let mut noop = NoopController;
         noop.apply(ResourceOp::ThawPid(1));
         assert_eq!(noop.name(), "noop");
+    }
+
+    #[test]
+    fn cgroup_controller_freezes_and_thaws_only_guarded_pids() {
+        let tmp =
+            std::env::temp_dir().join(format!("driftwm6d-cgroup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let root = tmp.join("driftwm-6d");
+        let parent = tmp.clone();
+        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+        let mut ctl = CgroupController::with_root(root.clone(), parent.clone(), runtime);
+        assert_eq!(ctl.name(), "cgroup");
+
+        let me = std::process::id();
+        ctl.apply(ResourceOp::FreezePid(me));
+        assert_eq!(
+            std::fs::read_to_string(root.join("cgroup.procs")).unwrap(),
+            format!("{me}\n")
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("cgroup.freeze")).unwrap(),
+            "1"
+        );
+
+        ctl.apply(ResourceOp::ThawPid(me));
+        assert_eq!(
+            std::fs::read_to_string(root.join("cgroup.freeze")).unwrap(),
+            "0"
+        );
+        assert_eq!(
+            std::fs::read_to_string(parent.join("cgroup.procs")).unwrap(),
+            format!("{me}\n")
+        );
+
+        // A pid outside this runtime dir (here: a nonexistent one) is
+        // never touched — no procs entry appears for it.
+        ctl.apply(ResourceOp::FreezePid(999_999));
+        assert!(
+            !std::fs::read_to_string(root.join("cgroup.procs"))
+                .unwrap()
+                .contains("999999")
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

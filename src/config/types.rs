@@ -1282,6 +1282,9 @@ pub struct FaceIdleConfig {
     /// May the controller freeze managed processes at DeepSleep? Off by
     /// default; see docs/6d/decisions.md §6.
     pub allow_freeze: bool,
+    /// app_ids (case-insensitive) whose processes are never frozen,
+    /// whatever face they sit on (music, calls, downloads, ...).
+    pub no_freeze_apps: Vec<String>,
 }
 
 impl Default for FaceIdleConfig {
@@ -1291,6 +1294,7 @@ impl Default for FaceIdleConfig {
             thresholds: crate::faces::IdleThresholds::default(),
             process_management: false,
             allow_freeze: false,
+            no_freeze_apps: Vec::new(),
         }
     }
 }
