@@ -155,7 +155,7 @@ fn warp_element(
 ) -> OutputRenderElements {
     let [qw, qx, qy, qz] = orientation.0;
     let uniforms = vec![
-        Uniform::new("u_quat", (qw as f32, qx as f32, qy as f32, qz as f32)),
+        Uniform::new("u_quat", (qx as f32, qy as f32, qz as f32, qw as f32)),
         Uniform::new("u_cam", (aspect, TAN_HALF_FOV)),
         Uniform::new("u_dist", CAMERA_DIST),
         Uniform::new("u_face", face as f32),

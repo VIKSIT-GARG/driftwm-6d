@@ -464,6 +464,63 @@ fn live_frame_agrees_with_the_capture_at_fractional_output_scale() {
     gl::uninstall(&mut f);
 }
 
+#[test]
+#[ignore = "needs Mesa surfaceless EGL; run with --include-ignored"]
+fn a_cube_turn_draws_the_snapshotted_canvas() {
+    let _gl = gl::lock();
+    let Some(renderer) = gl::surfaceless_renderer("cube turn") else {
+        return;
+    };
+
+    let temp = TempDir::new();
+    let shader = temp.path().join("orange.glsl");
+    std::fs::write(
+        &shader,
+        "precision highp float; void main() { gl_FragColor = vec4(0.6, 0.25, 0.15, 1.0); }",
+    )
+    .unwrap();
+    let mut f = Fixture::with_config(super::config(&format!(
+        "[faces]\nenabled = true\n[background]\ntype = \"shader\"\npath = \"{}\"\n",
+        shader.display()
+    )));
+    let output = f.add_output(1, (640, 480));
+    gl::install(&mut f, renderer);
+    f.state().switch_face(driftwm::faces::FaceId::RIGHT);
+
+    let mut backend = f.state().backend.take().unwrap();
+    let renderer = backend.renderer();
+    crate::render::init_background(f.state(), renderer, (640, 480).into(), &output.name());
+    crate::render::compose_frame(f.state(), renderer, &output, Vec::new());
+    f.state()
+        .face_state
+        .cube_transition
+        .as_mut()
+        .expect("the face switch produced a cube transition")
+        .progress_override = Some(0.5);
+    let elements = crate::render::compose_frame(f.state(), renderer, &output, Vec::new());
+    let refs: Vec<_> = elements.iter().collect();
+    let frame = crate::render::render_elements_to_rgba(
+        renderer,
+        Size::<i32, Physical>::from((640, 480)),
+        Scale::from(1.0),
+        &refs,
+    )
+    .unwrap();
+    f.state().face_state.cube_transition = None;
+    f.state().render.remove_output(&output.name());
+    f.state().backend = Some(backend);
+    gl::uninstall(&mut f);
+
+    let image = RgbaImage::from_raw(640, 480, frame).expect("the frame fills the buffer");
+    for x in [240, 400] {
+        let pixel = image.get_pixel(x, 240);
+        assert!(
+            pixel[0] > 100 && pixel[3] == 255,
+            "expected the colored canvas on both visible faces, got {pixel:?} at x={x}"
+        );
+    }
+}
+
 /// Map a shadowed window and return its frame (body plus ring) on the canvas.
 fn map_shadowed_window(f: &mut Fixture) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {
     let pixels = solid_bgra(304, 204, CONTENT_BGRA, false);
