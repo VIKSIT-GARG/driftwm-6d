@@ -456,6 +456,7 @@
 # #   last-face               — return to the previously shown face
 # #   move-to-face <face> [follow] — move the focused window to a face (clusters included with follow semantics per docs/6d)
 # #   rotate-cube <dir>       — quarter-turn the cube: right, left, up or down
+# #   cube-overview           — toggle the face overview (arrows + Enter/Esc)
 # #   zoom-to-fit             — zoom out to show every window
 # #   zoom-to-fit-snapped     — zoom to the focused window's snap cluster
 # #   toggle-fullscreen       — toggle the focused window fullscreen

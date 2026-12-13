@@ -1111,6 +1111,30 @@ pub fn trackpad_swipe(f: &mut Fixture, fingers: u32, delta: Point<f64, Logical>,
         });
 }
 
+/// One swipe update with an explicit delta (for scenarios that drive the
+/// recognizer update-by-update rather than a whole `trackpad_swipe`).
+pub fn swipe_update(f: &mut Fixture, device: &FakeDevice, delta: Point<f64, Logical>) {
+    f.state()
+        .process_input_event::<FakeInput>(InputEvent::GestureSwipeUpdate {
+            event: FakeSwipeUpdateEvent {
+                device: device.clone(),
+                delta,
+                time: next_time(),
+            },
+        });
+}
+
+/// Lift the fingers after explicit swipe updates.
+pub fn swipe_end(f: &mut Fixture, device: &FakeDevice) {
+    f.state()
+        .process_input_event::<FakeInput>(InputEvent::GestureSwipeEnd {
+            event: FakeSwipeEndEvent {
+                device: device.clone(),
+                time: next_time(),
+            },
+        });
+}
+
 /// Press the pen tip to the surface, wherever the pen already is.
 pub fn pen_tip_down(f: &mut Fixture, device: &FakeDevice) {
     tip(f, device, TabletToolTipState::Down);

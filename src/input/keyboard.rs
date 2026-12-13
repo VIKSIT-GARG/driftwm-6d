@@ -138,6 +138,39 @@ impl DriftWm {
                     return FilterResult::Intercept(None);
                 }
 
+                // Cube overview (DriftWM-6D) captures navigation keys while
+                // open: arrows select, Enter switches, Esc closes. Other
+                // keys fall through to the normal binding path below.
+                if state.face_state.overview.is_some() {
+                    let handled = if sym == keysyms::KEY_Left.into() {
+                        state.overview_step(driftwm::faces::CubeDir::YawLeft);
+                        true
+                    } else if sym == keysyms::KEY_Right.into() {
+                        state.overview_step(driftwm::faces::CubeDir::YawRight);
+                        true
+                    } else if sym == keysyms::KEY_Up.into() {
+                        state.overview_step(driftwm::faces::CubeDir::PitchUp);
+                        true
+                    } else if sym == keysyms::KEY_Down.into() {
+                        state.overview_step(driftwm::faces::CubeDir::PitchDown);
+                        true
+                    } else if sym == keysyms::KEY_Return.into()
+                        || sym == keysyms::KEY_KP_Enter.into()
+                    {
+                        state.overview_confirm();
+                        true
+                    } else if sym == keysyms::KEY_Escape.into() {
+                        state.close_cube_overview();
+                        true
+                    } else {
+                        false
+                    };
+                    if handled {
+                        state.suppressed_keys.insert(keycode_u32);
+                        return FilterResult::Intercept(None);
+                    }
+                }
+
                 // pass_keys: forward compositor keybindings to the focused window.
                 // PassKeys::All  — forward everything (game-friendly).
                 // PassKeys::Only — forward only the listed combos; rest stay active.

@@ -67,6 +67,9 @@ pub struct FaceState {
     pub pending_cube: Option<PendingCube>,
     /// The in-flight cube transition being rendered by the render loop.
     pub cube_transition: Option<CubeTransition>,
+    /// Cube overview selection while open (DriftWM-6D): the face the
+    /// keyboard cursor sits on. `None` = overview closed.
+    pub overview: Option<FaceId>,
 }
 
 /// A queued cube transition: `output` (by name) should rotate from `from`
@@ -560,6 +563,114 @@ impl DriftWm {
         self.session_store_mark_dirty();
         self.mark_all_dirty();
         Ok(())
+    }
+
+    /// Whether an interactive cube scrub may start on this output:
+    /// faces + cube on, a positive transition duration, a real backend
+    /// (the transition needs its renderer), and nothing already turning.
+    pub fn cube_scrub_available(&self) -> bool {
+        self.faces_enabled()
+            && self.config.faces.cube.enabled
+            && self.config.faces.cube.interactive
+            && self.config.faces.effective_duration_ms() > 0
+            && self.backend.is_some()
+    }
+
+    /// Commit a gesture scrub at `progress`: hand the transition back to
+    /// the clock, rewound to the scrub point so it settles from there.
+    pub(crate) fn commit_cube_scrub(&mut self, output: &Output, progress: f64) {
+        let elapsed = self.start_time.elapsed();
+        if let Some(tr) = self.face_state.cube_transition.as_mut()
+            && tr.output == output.name()
+        {
+            tr.progress_override = None;
+            let spent =
+                Duration::from_secs_f64(progress.clamp(0.0, 1.0) * tr.duration.as_secs_f64());
+            tr.started = elapsed.saturating_sub(spent);
+        }
+        self.mark_all_dirty();
+    }
+
+    /// Cancel a gesture scrub: drop the transition (or the still-queued
+    /// pending switch) and put the output back on the `from` face.
+    pub(crate) fn cancel_cube_scrub(&mut self, output: &Output, from: FaceId) {
+        let name = output.name();
+        let had_transition = matches!(
+            &self.face_state.cube_transition,
+            Some(tr) if tr.output == name
+        );
+        if had_transition {
+            self.face_state.cube_transition = None;
+            self.perform_face_switch(output, from);
+        } else if matches!(&self.face_state.pending_cube, Some(p) if p.output == name) {
+            self.face_state.pending_cube = None;
+        }
+        self.mark_all_dirty();
+    }
+
+    /// Toggle the cube overview: a face list in the error bar with
+    /// keyboard selection (←/→, Enter, Esc — see `input/keyboard.rs`).
+    pub fn toggle_cube_overview(&mut self) {
+        if !self.faces_enabled() {
+            return;
+        }
+        if self.face_state.overview.is_some() {
+            self.close_cube_overview();
+        } else {
+            self.face_state.overview = Some(self.focused_face());
+            self.refresh_overview_bar();
+        }
+    }
+
+    pub fn close_cube_overview(&mut self) {
+        if self.face_state.overview.take().is_some() {
+            self.clear_error(super::ErrorSource::CubeOverview);
+        }
+    }
+
+    /// Move the overview selection one face around the horizontal ring.
+    pub fn overview_step(&mut self, dir: CubeDir) {
+        let Some(selected) = self.face_state.overview else {
+            return;
+        };
+        self.face_state.overview = Some(selected.neighbor(dir));
+        self.refresh_overview_bar();
+    }
+
+    /// Confirm the overview: switch to the selection and close.
+    pub fn overview_confirm(&mut self) {
+        let Some(selected) = self.face_state.overview else {
+            return;
+        };
+        self.close_cube_overview();
+        self.switch_face(selected);
+    }
+
+    fn refresh_overview_bar(&mut self) {
+        let Some(selected) = self.face_state.overview else {
+            return;
+        };
+        let focused = self.focused_face();
+        let mut parts: Vec<String> = Vec::with_capacity(FACE_COUNT);
+        for face in FaceId::ALL {
+            let marker = if face == selected {
+                "▶"
+            } else if face == focused {
+                "•"
+            } else {
+                " "
+            };
+            parts.push(format!(
+                "{marker}{} {} ({})",
+                face.index() + 1,
+                self.face_label(face),
+                self.stage.count_on_face(face)
+            ));
+        }
+        self.set_error(
+            super::ErrorSource::CubeOverview,
+            format!("CUBE {} · ←/→ + Enter", parts.join("  ")),
+        );
     }
 
     /// Thaw anything frozen for `face` and tell the controller the face

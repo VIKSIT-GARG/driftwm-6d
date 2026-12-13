@@ -336,6 +336,78 @@ fn rapid_switching_preserves_stage_invariants() {
 }
 
 #[test]
+fn overview_opens_steps_and_confirms() {
+    let mut f = Fixture::with_config(faces_config());
+    f.add_output(1, (1920, 1080));
+
+    f.state().execute_action(&Action::CubeOverview);
+    assert_eq!(f.state().face_state.overview, Some(FaceId::FRONT));
+    let bar = f
+        .state()
+        .errors
+        .get(&crate::state::ErrorSource::CubeOverview)
+        .expect("overview bar shown");
+    assert!(bar.contains("Focus"), "bar lists faces: {bar}");
+
+    f.state().overview_step(driftwm::faces::CubeDir::YawRight);
+    assert_eq!(f.state().face_state.overview, Some(FaceId::RIGHT));
+    f.state().overview_step(driftwm::faces::CubeDir::YawRight);
+    assert_eq!(f.state().face_state.overview, Some(FaceId::BACK));
+
+    f.state().overview_confirm();
+    assert_eq!(f.state().face_state.overview, None);
+    assert_eq!(active_face(&mut f), FaceId::BACK);
+    assert!(
+        !f.state()
+            .errors
+            .contains_key(&crate::state::ErrorSource::CubeOverview)
+    );
+
+    // Esc closes without switching.
+    f.state().toggle_cube_overview();
+    assert!(f.state().face_state.overview.is_some());
+    f.state().close_cube_overview();
+    assert_eq!(f.state().face_state.overview, None);
+    assert_eq!(active_face(&mut f), FaceId::BACK);
+}
+
+#[test]
+fn cube_scrub_rotates_on_decisive_swipe() {
+    use super::input_backend::{FakeDevice, swipe_end, swipe_update};
+    use crate::input::gestures::GestureState;
+
+    let mut f = Fixture::with_config(faces_config());
+    f.add_output(1, (1920, 1080));
+    let output = f.state().active_output().unwrap();
+    let device = FakeDevice::touchpad();
+    // Arm the scrub state directly: the begin intercept requires a real
+    // backend (pending transitions need its renderer), which the fixture
+    // does not have — in the fixture the switch lands instantly instead
+    // of queueing, so this covers direction/progress/end logic only.
+    f.state().gesture_state = Some(GestureState::CubeRotate {
+        output: output.clone(),
+        from: FaceId::FRONT,
+        dir: None,
+        to: None,
+        cumulative: Point::from((0.0, 0.0)),
+        last_ms: 0,
+        progress: 0.0,
+        prog_velocity: 0.0,
+    });
+
+    for _ in 0..3 {
+        swipe_update(&mut f, &device, Point::from((-120.0, 0.0)));
+    }
+    assert_eq!(
+        active_face(&mut f),
+        FaceId::RIGHT,
+        "swipe left rotates to the next face"
+    );
+    swipe_end(&mut f, &device);
+    assert!(f.state().gesture_state.is_none());
+}
+
+#[test]
 fn session_round_trips_face_and_legacy_defaults_to_front() {
     let tmp = TempDir::new();
     let path = tmp.path().join("session.json");

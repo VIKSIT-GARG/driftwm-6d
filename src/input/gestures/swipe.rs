@@ -20,8 +20,10 @@ use smithay::{
 
 use driftwm::canvas::{self, CanvasPos, canvas_to_screen};
 use driftwm::config::{
-    Action, BindingContext, ContinuousAction, GestureConfigEntry, GestureTrigger, ThresholdAction,
+    Action, BindingContext, ContinuousAction, GestureConfigEntry, GestureTrigger, Modifiers,
+    ThresholdAction,
 };
+use driftwm::faces::CubeDir;
 use driftwm::window_ext::WindowExt;
 
 use crate::grabs::{MoveGrab, ResizeGrab};
@@ -105,6 +107,31 @@ impl DriftWm {
                 // No DoubletapSwipe binding — flush middle click
                 self.flush_middle_click(pending.press_time, pending.release_time);
             }
+        }
+
+        // Cube scrub (DriftWM-6D): a modifier-less four-finger swipe turns
+        // the cube under the fingers when interactive cube rotation is on.
+        // This takes the gesture from the default focus-nearest binding;
+        // keybindings remain the fallback everywhere else.
+        if fingers == 4
+            && self.cube_scrub_available()
+            && !self.is_fullscreen()
+            && Modifiers::from_state(&mods).is_empty()
+            && let Some(output) = self.active_output()
+        {
+            self.cancel_animations();
+            self.gesture_output = Some(output.clone());
+            self.gesture_state = Some(GestureState::CubeRotate {
+                output,
+                from: self.focused_face(),
+                dir: None,
+                to: None,
+                cumulative: Point::from((0.0, 0.0)),
+                last_ms: time,
+                progress: 0.0,
+                prog_velocity: 0.0,
+            });
+            return;
         }
 
         // Priority 2: Look up Swipe { fingers } in config
@@ -216,6 +243,11 @@ impl DriftWm {
     pub fn on_gesture_swipe_update<I: InputBackend>(&mut self, event: I::GestureSwipeUpdateEvent) {
         let delta = event.delta();
         let time = Event::time_msec(&event);
+
+        if matches!(self.gesture_state, Some(GestureState::CubeRotate { .. })) {
+            self.cube_rotate_update(delta, time);
+            return;
+        }
         let (zoom, _) = self.gesture_camera_zoom();
 
         let Some(ref mut state) = self.gesture_state else {
@@ -411,9 +443,135 @@ impl DriftWm {
             GestureState::SwipeThreshold { fired: false, .. } if !cancelled => {
                 // Short swipe that didn't reach threshold — no action
             }
+            GestureState::CubeRotate {
+                output,
+                from,
+                to,
+                progress,
+                prog_velocity,
+                ..
+            } => {
+                let commit = !cancelled && to.is_some() && (progress > 0.35 || prog_velocity > 1.2);
+                if commit {
+                    self.commit_cube_scrub(&output, progress);
+                } else {
+                    self.cancel_cube_scrub(&output, from);
+                }
+            }
             _ => {}
         }
         self.gesture_output = None;
+    }
+
+    /// Advance a cube scrub by one swipe update: resolve the turn
+    /// direction from the first decisive delta, queue the transition
+    /// once, then mirror the finger travel into its progress override
+    /// (reversing the fingers reverses the cube).
+    fn cube_rotate_update(&mut self, delta: Point<f64, Logical>, time: u32) {
+        let (output, from, dir, to, cumulative, last_ms, _progress, prog_velocity) =
+            match &self.gesture_state {
+                Some(GestureState::CubeRotate {
+                    output,
+                    from,
+                    dir,
+                    to,
+                    cumulative,
+                    last_ms,
+                    progress,
+                    prog_velocity,
+                }) => (
+                    output.clone(),
+                    *from,
+                    *dir,
+                    *to,
+                    *cumulative,
+                    *last_ms,
+                    *progress,
+                    *prog_velocity,
+                ),
+                _ => return,
+            };
+        let cumulative: Point<f64, Logical> = cumulative + delta;
+        let dt = time.saturating_sub(last_ms).max(1) as f64 / 1000.0;
+
+        let (dir, to) = match (dir, to) {
+            (Some(d), Some(t)) => (Some(d), Some(t)),
+            _ => {
+                if cumulative.x.abs() < 24.0 && cumulative.y.abs() < 24.0 {
+                    if let Some(GestureState::CubeRotate {
+                        cumulative: c,
+                        last_ms: l,
+                        ..
+                    }) = &mut self.gesture_state
+                    {
+                        *c = cumulative;
+                        *l = time;
+                    }
+                    return;
+                }
+                // Fingers left → content follows → next face (yaw right);
+                // fingers up → bottom face rises (pitch down). Mirrors
+                // natural cube handling on trackpads.
+                let d = if cumulative.x.abs() >= cumulative.y.abs() {
+                    if cumulative.x < 0.0 {
+                        CubeDir::YawRight
+                    } else {
+                        CubeDir::YawLeft
+                    }
+                } else if cumulative.y < 0.0 {
+                    CubeDir::PitchDown
+                } else {
+                    CubeDir::PitchUp
+                };
+                let t = from.neighbor(d);
+                self.switch_face_on(&output, t);
+                (Some(d), Some(t))
+            }
+        };
+
+        let logical = crate::state::output_logical_size(&output);
+        let travel = match dir {
+            Some(CubeDir::YawRight) => (-cumulative.x).max(0.0) / (logical.w as f64 * 0.5),
+            Some(CubeDir::YawLeft) => cumulative.x.max(0.0) / (logical.w as f64 * 0.5),
+            Some(CubeDir::PitchDown) => (-cumulative.y).max(0.0) / (logical.h as f64 * 0.5),
+            Some(CubeDir::PitchUp) => cumulative.y.max(0.0) / (logical.h as f64 * 0.5),
+            None => 0.0,
+        };
+        let progress = travel.clamp(0.0, 1.0);
+        let inst_velocity = (progress - progress_of(self.gesture_state.as_ref())) / dt;
+        let prog_velocity = prog_velocity * 0.7 + inst_velocity * 0.3;
+
+        if let Some(tr) = self.face_state.cube_transition.as_mut()
+            && tr.output == output.name()
+        {
+            tr.progress_override = Some(progress);
+        }
+        self.redraws_needed.insert(output.clone());
+
+        if let Some(GestureState::CubeRotate {
+            dir: d,
+            to: t,
+            cumulative: c,
+            last_ms: l,
+            progress: p,
+            prog_velocity: v,
+            ..
+        }) = &mut self.gesture_state
+        {
+            *d = dir;
+            *t = to;
+            *c = cumulative;
+            *l = time;
+            *p = progress;
+            *v = prog_velocity;
+        }
+
+        fn progress_of(state: Option<&GestureState>) -> f64 {
+            match state {
+                Some(GestureState::CubeRotate { progress, .. }) => *progress,
+                _ => 0.0,
+            }
+        }
     }
 
     /// Enter SwipeMove state: focus + raise whatever is under `pos` — a client

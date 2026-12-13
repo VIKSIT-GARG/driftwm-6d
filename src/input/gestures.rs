@@ -7,6 +7,7 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Point};
 
 use driftwm::config::{Action, Direction, ThresholdAction};
+use driftwm::faces::{CubeDir, FaceId};
 
 use crate::state::DriftWm;
 
@@ -45,6 +46,19 @@ pub enum GestureState {
     },
     /// Hold gesture — fires action on release.
     HoldAction { action: Action },
+    /// Four-finger swipe scrubbing a cube rotation (DriftWM-6D):
+    /// direction resolves from the first decisive delta, then updates
+    /// drive the transition's progress override until release.
+    CubeRotate {
+        output: Output,
+        from: FaceId,
+        dir: Option<CubeDir>,
+        to: Option<FaceId>,
+        cumulative: Point<f64, Logical>,
+        last_ms: u32,
+        progress: f64,
+        prog_velocity: f64,
+    },
 }
 
 pub(crate) const DOUBLE_TAP_WINDOW_MS: u64 = 300;

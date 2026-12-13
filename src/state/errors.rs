@@ -24,6 +24,9 @@ pub enum ErrorSource {
     /// Invalid keyboard layout/variant/options/model (falls back to the default
     /// layout at startup, or keeps the previous layout on reload).
     Keyboard,
+    /// Cube overview face list (DriftWM-6D). Lowest priority: real errors
+    /// outrank the overview while both are showing.
+    CubeOverview,
 }
 
 impl DriftWm {

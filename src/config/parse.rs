@@ -226,6 +226,7 @@ pub fn parse_action(s: &str) -> Result<Action, String> {
             };
             Ok(Action::RotateCube(dir))
         }
+        "cube-overview" => Ok(Action::CubeOverview),
         "zoom-in" => Ok(Action::ZoomIn),
         "zoom-out" => Ok(Action::ZoomOut),
         "zoom-reset" => Ok(Action::ZoomReset),
@@ -307,6 +308,7 @@ pub const ACTION_NAMES: &[(&str, &str)] = &[
     ("center-nearest", "center-nearest up"),
     ("center-window", "center-window"),
     ("close-window", "close-window"),
+    ("cube-overview", "cube-overview"),
     ("cycle-windows", "cycle-windows forward"),
     ("exec", "exec foo"),
     ("exec-launcher", "exec-launcher"),
@@ -725,6 +727,7 @@ mod tests {
             Action::LastFace => "last-face",
             Action::MoveToFace { .. } => "move-to-face",
             Action::RotateCube(_) => "rotate-cube",
+            Action::CubeOverview => "cube-overview",
             Action::ZoomIn => "zoom-in",
             Action::ZoomOut => "zoom-out",
             Action::ZoomReset => "zoom-reset",

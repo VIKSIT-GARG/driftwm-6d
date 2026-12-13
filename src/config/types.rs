@@ -99,6 +99,8 @@ pub enum Action {
     },
     /// Quarter-turn the cube on the focused output.
     RotateCube(crate::faces::CubeDir),
+    /// Toggle the cube overview (face list + keyboard selection).
+    CubeOverview,
     ZoomIn,
     ZoomOut,
     ZoomReset,

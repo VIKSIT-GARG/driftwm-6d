@@ -495,6 +495,7 @@ impl DriftWm {
                 None => tracing::info!("no cube face named '{target}' — see [faces] names"),
             },
             Action::RotateCube(dir) => self.rotate_focused_face(*dir),
+            Action::CubeOverview => self.toggle_cube_overview(),
             Action::ZoomIn => {
                 let new_zoom =
                     (self.zoom() * self.config.zoom_step).clamp(self.min_zoom(), canvas::MAX_ZOOM);

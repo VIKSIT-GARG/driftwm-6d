@@ -100,6 +100,7 @@ impl fmt::Display for Action {
                 };
                 write!(f, "rotate-cube {name}")
             }
+            Action::CubeOverview => f.write_str("cube-overview"),
             Action::ZoomIn => f.write_str("zoom-in"),
             Action::ZoomOut => f.write_str("zoom-out"),
             Action::ZoomReset => f.write_str("zoom-reset"),
