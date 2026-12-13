@@ -75,6 +75,9 @@ pub struct RenderCache {
     pub tile_shader: Option<GlesTexProgram>,
     /// Tile shader compiled with `MIRROR` — used when `[background] mirror_tile`.
     pub tile_mirror_shader: Option<GlesTexProgram>,
+    /// Fragment-warp cube transition shader (DriftWM-6D), compiled lazily
+    /// on the first cube transition.
+    pub cube_warp_shader: Option<GlesTexProgram>,
     pub wallpaper_shader: Option<GlesTexProgram>,
     pub cached_error_bar: HashMap<String, crate::render::ErrorBarCache>,
     /// Solid-colour strip buffers for other outputs' viewport outlines, per
@@ -120,6 +123,7 @@ impl RenderCache {
             capture_state: HashMap::new(),
             tile_shader: None,
             tile_mirror_shader: None,
+            cube_warp_shader: None,
             wallpaper_shader: None,
             cached_error_bar: HashMap::new(),
             cached_outlines: HashMap::new(),

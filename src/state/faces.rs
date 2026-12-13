@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use smithay::backend::renderer::gles::GlesTexture;
 use smithay::output::Output;
 use smithay::utils::{Point, SERIAL_COUNTER};
 use smithay::wayland::seat::WaylandFocus;
@@ -16,6 +17,28 @@ use driftwm::faces::{CubeDir, FACE_COUNT, FaceId, ResourceTier};
 use driftwm::stage::StageElement;
 
 use super::{DriftWm, FocusTarget, StageWindow, output_state};
+
+/// Read-only AC/battery probe for `[faces.power] automatic`: any battery
+/// reporting `Discharging` selects BatterySaver; anything unreadable or
+/// on AC keeps the configured profile. Called at most every 30 s.
+fn detect_power_profile(configured: driftwm::faces::PowerProfile) -> driftwm::faces::PowerProfile {
+    use driftwm::faces::PowerProfile;
+    let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
+        return configured;
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let read = |name: &str| {
+            std::fs::read_to_string(dir.join(name))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default()
+        };
+        if read("type") == "Battery" && read("status") == "Discharging" {
+            return PowerProfile::BatterySaver;
+        }
+    }
+    configured
+}
 
 /// Runtime per-face bookkeeping that must not live in the config (config
 /// is only the seed) nor in the stage (it is not window state).
@@ -34,6 +57,45 @@ pub struct FaceState {
     /// for the real controller in M9; empty while process management is
     /// off, which is the default).
     pub frozen_pids: BTreeSet<u32>,
+    /// AC/battery read cache: when the profile was last probed from
+    /// `/sys/class/power_supply`, and what it found. Re-read at most
+    /// every 30 s of compositor time — never a polling loop.
+    pub power_checked_at: Duration,
+    pub power_cached: Option<driftwm::faces::PowerProfile>,
+    /// A face switch waiting for the render loop to capture the outgoing
+    /// face before performing it (see `switch_face_on`).
+    pub pending_cube: Option<PendingCube>,
+    /// The in-flight cube transition being rendered by the render loop.
+    pub cube_transition: Option<CubeTransition>,
+}
+
+/// A queued cube transition: `output` (by name) should rotate from `from`
+/// to `to`. Set by `switch_face_on`, consumed by the render loop, which
+/// captures the outgoing face, performs the switch, and captures the
+/// incoming one — in that order, with a renderer in hand.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingCube {
+    pub output: String,
+    pub from: FaceId,
+    pub to: FaceId,
+}
+
+/// An in-flight cube rotation: both faces' snapshots plus timing.
+/// Rendered by `render::cube`; the underlying state already shows `to`.
+pub struct CubeTransition {
+    pub output: String,
+    pub from: FaceId,
+    pub to: FaceId,
+    pub started: Duration,
+    pub duration: Duration,
+    pub from_tex: GlesTexture,
+    pub to_tex: GlesTexture,
+    /// Snapshot texture size in pixels (both snapshots share it).
+    pub tex_w: i32,
+    pub tex_h: i32,
+    /// Gesture scrub override (M7): when set, progress comes from the
+    /// gesture instead of the clock.
+    pub progress_override: Option<f64>,
 }
 
 /// One instruction to the process-level resource controller. Deliberately
@@ -163,13 +225,37 @@ impl DriftWm {
             .saturating_sub(self.face_state.last_used[face.index()])
     }
 
-    pub fn face_tier(&self, face: FaceId) -> ResourceTier {
+    pub fn face_tier(&mut self, face: FaceId) -> ResourceTier {
         if !self.faces_enabled() {
             return ResourceTier::Active;
         }
         let visible = self.face_visible(face);
-        let thresholds = self.config.faces.effective_thresholds();
+        let thresholds = self
+            .effective_power_profile()
+            .scale_thresholds(self.config.faces.idle.thresholds);
         ResourceTier::for_age(self.face_age(face), &thresholds, visible)
+    }
+
+    /// The power profile actually in force: the detected battery state
+    /// when `[faces.power] automatic = true`, else the configured one.
+    /// The `/sys` probe result is cached for 30 s of compositor time.
+    pub fn effective_power_profile(&mut self) -> driftwm::faces::PowerProfile {
+        let configured = self.config.faces.power.profile;
+        if !self.config.faces.power.automatic || !self.faces_enabled() {
+            return configured;
+        }
+        let now = self.start_time.elapsed();
+        let stale = now.saturating_sub(self.face_state.power_checked_at) > Duration::from_secs(30);
+        if stale || self.face_state.power_cached.is_none() {
+            self.face_state.power_checked_at = now;
+            self.face_state.power_cached = Some(detect_power_profile(configured));
+        }
+        self.face_state.power_cached.unwrap_or(configured)
+    }
+
+    pub fn effective_cube_mode(&mut self) -> driftwm::faces::CubeMode {
+        self.effective_power_profile()
+            .effective_mode(self.config.faces.cube.mode)
     }
 
     /// Record user intent on a face. The single writer of `last_used`
@@ -186,6 +272,42 @@ impl DriftWm {
         if !self.faces_enabled() {
             return;
         }
+        let current = self.active_face_of(output);
+        if current == face {
+            self.touch_face(face);
+            return;
+        }
+        // Cube transitions need a renderer to snapshot both faces, and
+        // the render loop owns it: queue the switch there instead of
+        // performing it inline. The headless fixture (no backend) and a
+        // locked screen always switch instantly.
+        let is_focused_output = self.active_output().as_ref() == Some(output);
+        if is_focused_output && self.cube_transition_eligible(output) {
+            self.face_state.pending_cube = Some(PendingCube {
+                output: output.name(),
+                from: current,
+                to: face,
+            });
+            self.mark_all_dirty();
+            return;
+        }
+        self.perform_face_switch(output, face);
+    }
+
+    fn cube_transition_eligible(&self, output: &Output) -> bool {
+        self.config.faces.cube.enabled
+            && self.config.faces.effective_duration_ms() > 0
+            && !self.config.faces.cube.reduced_motion
+            && self.backend.is_some()
+            && !self.lock_surfaces.contains_key(output)
+            && self.face_state.cube_transition.is_none()
+            && self.face_state.pending_cube.is_none()
+    }
+
+    /// Perform a face switch immediately: stash the outgoing camera/focus,
+    /// restore the incoming face's slot and focus. The render loop calls
+    /// this between the outgoing and incoming cube snapshots.
+    pub(crate) fn perform_face_switch(&mut self, output: &Output, face: FaceId) {
         let current = self.active_face_of(output);
         if current == face {
             self.touch_face(face);

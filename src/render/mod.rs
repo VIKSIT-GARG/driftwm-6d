@@ -4,6 +4,7 @@ mod capture;
 mod capture_background;
 mod chrome;
 mod closing;
+mod cube;
 mod cursor;
 mod elements;
 mod error_bar;
@@ -547,6 +548,13 @@ pub fn compose_frame(
         // staging `force_dirty_frames` already covers.
         state.render.remove_blur_caches(&output.name());
         return compose_lock_frame(state, renderer, output, cursor_elements);
+    }
+
+    // Cube transitions (DriftWM-6D) replace the live frame wholesale
+    // while they run; the cursor still draws on top.
+    if let Some(mut warp) = cube::cube_frame_elements(state, renderer, output) {
+        warp.extend(cursor_elements);
+        return warp;
     }
 
     let name = output.name();

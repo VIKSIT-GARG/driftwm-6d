@@ -764,7 +764,7 @@ fn cmd_bookmark(
 
 /// Face inventory for IPC replies/state (DriftWM-6D). Empty while faces
 /// are disabled, matching the stock single-canvas wire shape.
-fn face_infos(state: &DriftWm) -> Vec<FaceInfo> {
+fn face_infos(state: &mut DriftWm) -> Vec<FaceInfo> {
     if !state.faces_enabled() {
         return Vec::new();
     }

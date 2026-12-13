@@ -293,6 +293,49 @@ fn ext_workspace_exports_the_six_faces_while_enabled() {
 }
 
 #[test]
+fn rapid_switching_preserves_stage_invariants() {
+    let mut f = Fixture::with_config(faces_config());
+    f.add_output(1, (1920, 1080));
+    // One window per face.
+    for (i, face) in FaceId::ALL.into_iter().enumerate() {
+        f.state().switch_face(face);
+        let c = f.add_client();
+        map_window(&mut f, c, &format!("stress-{i}"), (200, 200));
+    }
+    assert_eq!(f.state().stage.windows().len(), 6);
+
+    // 1,000 switches with a move mixed in every tenth: the stage must
+    // partition identically afterwards and focus must stay on the shown face.
+    for n in 0..1000 {
+        let face = FaceId::ALL[n % 6];
+        f.state().switch_face(face);
+        if n % 10 == 0
+            && let Some(el) = f.state().focused_element()
+        {
+            let target = FaceId::ALL[(n / 10) % 6];
+            f.state().move_element_to_face(&el, target, false);
+        }
+        if n % 100 == 0 {
+            f.state().verify_stage_invariants();
+            let shown = active_face(&mut f);
+            if let Some(el) = f.state().focused_element() {
+                let el_face = f.state().stage.face_of(&el);
+                assert!(
+                    el_face == Some(shown) || f.state().stage.is_pinned(&el),
+                    "focus on hidden face at step {n}: {el_face:?} vs shown {shown:?}"
+                );
+            }
+        }
+    }
+    f.state().verify_stage_invariants();
+    let total: usize = FaceId::ALL
+        .into_iter()
+        .map(|face| f.state().stage.count_on_face(face))
+        .sum();
+    assert_eq!(total, 6, "no window lost or duplicated across faces");
+}
+
+#[test]
 fn session_round_trips_face_and_legacy_defaults_to_front() {
     let tmp = TempDir::new();
     let path = tmp.path().join("session.json");

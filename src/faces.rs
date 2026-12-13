@@ -253,6 +253,29 @@ impl Orientation {
     }
 }
 
+/// Cubic ease-in-out over `0..=1` for cube transitions: slow at both
+/// ends, fastest mid-turn. Inputs clamp.
+pub fn ease_in_out_cubic(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        let u = -2.0 * t + 2.0;
+        1.0 - (u * u * u) / 2.0
+    }
+}
+
+/// Raw (uneased) transition progress from monotonic timestamps. A
+/// zero/negative duration is instantly complete. The result may exceed
+/// 1.0 for overdue frames; callers clamp via [`ease_in_out_cubic`] and
+/// treat `>= 1.0` as finished.
+pub fn transition_progress(started: Duration, now: Duration, duration: Duration) -> f64 {
+    if duration.is_zero() {
+        return 1.0;
+    }
+    now.saturating_sub(started).as_secs_f64() / duration.as_secs_f64()
+}
+
 /// How long a face may stay hidden before its resource tier drops.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IdleThresholds {
@@ -523,6 +546,41 @@ mod tests {
         assert_eq!(t(60, false), ResourceTier::Quiet);
         assert_eq!(t(300, false), ResourceTier::Sleep);
         assert_eq!(t(900, false), ResourceTier::DeepSleep);
+    }
+
+    #[test]
+    fn ease_and_progress_endpoints() {
+        assert_eq!(ease_in_out_cubic(0.0), 0.0);
+        assert_eq!(ease_in_out_cubic(1.0), 1.0);
+        assert!((ease_in_out_cubic(0.5) - 0.5).abs() < 1e-12);
+        assert!((ease_in_out_cubic(-1.0)).abs() < 1e-12);
+        assert!((ease_in_out_cubic(2.0) - 1.0).abs() < 1e-12);
+        // Monotone on [0,1].
+        let mut prev = 0.0;
+        for i in 1..=100 {
+            let v = ease_in_out_cubic(i as f64 / 100.0);
+            assert!(v >= prev);
+            prev = v;
+        }
+        let t = transition_progress(
+            Duration::from_secs(10),
+            Duration::from_secs(11),
+            Duration::from_secs(2),
+        );
+        assert!((t - 0.5).abs() < 1e-12);
+        assert_eq!(
+            transition_progress(Duration::ZERO, Duration::ZERO, Duration::ZERO),
+            1.0
+        );
+        // Clock going backwards (fixture time travel) saturates to 0.
+        assert_eq!(
+            transition_progress(
+                Duration::from_secs(10),
+                Duration::from_secs(5),
+                Duration::from_secs(2)
+            ),
+            0.0
+        );
     }
 
     #[test]

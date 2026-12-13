@@ -278,6 +278,21 @@ pub fn post_render(state: &mut crate::state::DriftWm, output: &Output) {
     let viewport_size = crate::state::output_logical_size(output);
     let visible_rect = canvas::visible_canvas_rect(camera, viewport_size, zoom);
 
+    // Cube-face tiers (DriftWM-6D): windows on Quiet+ faces keep a
+    // stretched heartbeat instead of the stock 995 ms off-screen floor.
+    // Visible faces stay Active-tier by construction, so on-screen
+    // windows are never stretched. Resolved once per face before the
+    // stage walk (the tier probe takes &mut for its power cache).
+    let throttles = if state.faces_enabled() {
+        std::array::from_fn(|i| {
+            state
+                .face_tier(driftwm::faces::FaceId::from_index(i).unwrap())
+                .frame_throttle()
+        })
+    } else {
+        [FRAME_CALLBACK_THROTTLE; driftwm::faces::FACE_COUNT]
+    };
+
     for window in state.stage.windows().filter_map(|w| w.client()) {
         let Some(loc) = state.stage.position_of(window) else {
             continue;
@@ -286,17 +301,7 @@ pub fn post_render(state: &mut crate::state::DriftWm, output: &Output) {
         bbox.loc += (loc - window.geometry().loc).to_f64();
         let on_screen = visible_rect.overlaps(bbox);
 
-        // Cube-face tiers (DriftWM-6D): windows on Quiet+ faces keep a
-        // stretched heartbeat instead of the stock 995 ms off-screen floor.
-        // Visible faces stay Active-tier by construction, so on-screen
-        // windows are never stretched.
-        let throttle = if state.faces_enabled() {
-            state
-                .face_tier(state.face_of_element(window))
-                .frame_throttle()
-        } else {
-            FRAME_CALLBACK_THROTTLE
-        };
+        let throttle = throttles[state.face_of_element(window).index()];
         window.send_frame(
             output,
             time,
