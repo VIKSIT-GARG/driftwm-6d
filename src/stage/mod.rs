@@ -17,6 +17,7 @@ mod tests;
 pub use element::StageElement;
 
 use crate::canvas::CanvasLoc;
+use crate::faces::FaceId;
 use crate::layout::snap::SnapRect;
 use smithay::utils::{Logical, Point, Size};
 use std::collections::BTreeMap;
@@ -104,6 +105,10 @@ struct Entry<W> {
     window: W,
     id: ElementId,
     position: CanvasLoc,
+    /// Owning cube face. Set at first map (front face by plain `map`, the
+    /// caller's face by `map_with_face`); preserved by re-maps and
+    /// `replace`, changed only by `set_face`.
+    face: FaceId,
     /// `Some(pre-fit size)` while the window is fit to the viewport.
     fit_saved_size: Option<Size<i32, Logical>>,
     /// Set while fit by a snapped fit, which pushed its cluster.
@@ -126,6 +131,9 @@ pub struct StageEntry<'a, W> {
     pub window: &'a W,
     pub position: CanvasLoc,
     pub pinned: bool,
+    /// The cube face this entry belongs to (DriftWM-6D). Screen-pinned
+    /// entries carry their face too but render/hit-test face-agnostically.
+    pub face: FaceId,
 }
 
 pub struct Stage<W: StageElement> {
@@ -178,6 +186,18 @@ impl<W: StageElement> Stage<W> {
     /// window's input. A first map lands on top, since the window rule that
     /// makes a widget is not resolved yet.
     pub fn map(&mut self, window: impl Into<W>, position: impl Into<CanvasLoc>) {
+        self.map_with_face(window, position, FaceId::FRONT);
+    }
+
+    /// [`Self::map`] that also assigns the owning cube face on a first map.
+    /// A re-map keeps the face it already has — moving a window within its
+    /// canvas never changes faces; `set_face` is the only way across.
+    pub fn map_with_face(
+        &mut self,
+        window: impl Into<W>,
+        position: impl Into<CanvasLoc>,
+        face: FaceId,
+    ) {
         let window = window.into();
         let position = position.into();
         if let Some(idx) = self.entries.iter().position(|e| e.window == window) {
@@ -199,6 +219,7 @@ impl<W: StageElement> Stage<W> {
                 window,
                 id,
                 position,
+                face,
                 fit_saved_size: None,
                 fit_push: None,
                 restore_size: None,
@@ -276,6 +297,7 @@ impl<W: StageElement> Stage<W> {
             window: &e.window,
             position: e.position,
             pinned: e.pinned.is_some(),
+            face: e.face,
         })
     }
 
@@ -291,6 +313,58 @@ impl<W: StageElement> Stage<W> {
         W: PartialEq<Q>,
     {
         self.entry(window).map(|e| e.position)
+    }
+
+    /// The cube face `window` belongs to, if it is on the stage.
+    pub fn face_of<Q>(&self, window: &Q) -> Option<FaceId>
+    where
+        W: PartialEq<Q>,
+    {
+        self.entry(window).map(|e| e.face)
+    }
+
+    /// Reassign `window` to another face (the move-window-to-face verb).
+    /// Position and every other entry field ride along. Returns whether
+    /// the window was on the stage.
+    pub fn set_face<Q>(&mut self, window: &Q, face: FaceId) -> bool
+    where
+        W: PartialEq<Q>,
+    {
+        match self.entry_mut(window) {
+            Some(e) => {
+                e.face = face;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Windows on one face, in z-order (bottom → top), mirroring `windows`.
+    pub fn windows_on_face(&self, face: FaceId) -> impl DoubleEndedIterator<Item = &W> {
+        self.entries
+            .iter()
+            .filter(move |e| e.face == face)
+            .map(|e| &e.window)
+    }
+
+    /// `entries()` restricted to one face, same order and shape.
+    pub fn entries_on_face(
+        &self,
+        face: FaceId,
+    ) -> impl DoubleEndedIterator<Item = StageEntry<'_, W>> {
+        self.entries
+            .iter()
+            .filter(move |e| e.face == face)
+            .map(|e| StageEntry {
+                window: &e.window,
+                position: e.position,
+                pinned: e.pinned.is_some(),
+                face: e.face,
+            })
+    }
+
+    pub fn count_on_face(&self, face: FaceId) -> usize {
+        self.entries.iter().filter(|e| e.face == face).count()
     }
 
     pub fn id_of<Q>(&self, window: &Q) -> Option<ElementId>

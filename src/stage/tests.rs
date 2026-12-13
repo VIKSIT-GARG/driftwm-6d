@@ -2203,3 +2203,39 @@ mod harness {
         }
     }
 }
+
+#[test]
+fn faces_partition_the_stage_and_remap_preserves_face() {
+    use crate::faces::FaceId;
+    let (mut stage, windows) = stage_with(4);
+    assert!(
+        windows
+            .iter()
+            .all(|w| stage.face_of(w) == Some(FaceId::FRONT))
+    );
+
+    stage.set_face(&windows[2], FaceId::TOP);
+    stage.set_face(&windows[1], FaceId::BOTTOM);
+    let fresh = TestWindow::new(4);
+    stage.map_with_face(fresh.clone(), (0, 0), FaceId::TOP);
+    assert_eq!(stage.face_of(&fresh), Some(FaceId::TOP));
+    // A plain re-map of an already-faced window keeps its face.
+    stage.map(windows[2].clone(), (10, 10));
+
+    assert_eq!(stage.face_of(&windows[2]), Some(FaceId::TOP));
+    assert_eq!(stage.face_of(&windows[1]), Some(FaceId::BOTTOM));
+    assert_eq!(stage.count_on_face(FaceId::FRONT), 2);
+    assert_eq!(stage.count_on_face(FaceId::TOP), 2);
+    let total: usize = FaceId::ALL.iter().map(|f| stage.count_on_face(*f)).sum();
+    assert_eq!(total, stage.windows().len(), "faces partition the stage");
+    let on_top: Vec<u64> = stage
+        .windows_on_face(FaceId::TOP)
+        .map(|w| w.label())
+        .collect();
+    assert_eq!(on_top, vec![4, 2]);
+    for entry in stage.entries_on_face(FaceId::BOTTOM) {
+        assert_eq!(entry.face, FaceId::BOTTOM);
+        assert_eq!(entry.window.label(), 1);
+    }
+    stage.verify_invariants();
+}
