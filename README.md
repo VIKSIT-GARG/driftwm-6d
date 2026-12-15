@@ -642,9 +642,22 @@ scripts/6d/build.sh --release
 scripts/6d/run-nested.sh --release --tidal-atlas
 ```
 
-Select a face from the top panel. Super+Return opens the terminal and
-Super+D opens the launcher. Run `scripts/6d/cleanup.sh` to stop the
-sandbox session.
+Left-click a face to switch. Hover for window count, resource tier and
+output names. Right-click another face to move the focused window and
+its snap cluster there, move and follow, or wake the face.
+
+Right-click the active face to save, replace or revisit one of three
+camera positions. Each face has its own slots in
+`../sandbox/state/atlas-bookmarks/`, keyed by face number so renaming
+a face keeps its slots. Jumping keeps the current zoom and can exit
+fullscreen. These panel shortcuts leave global driftwm bookmarks unchanged.
+
+Super+Return opens the terminal and Super+D opens the launcher. Run
+`scripts/6d/cleanup.sh` to stop the sandbox session. To upgrade an existing
+panel, stop the session, run
+`scripts/6d/setup-sandbox.sh --tidal-atlas --update-panel` and restart.
+The installer backs up a differing panel alongside the original and
+refuses to replace other modified theme files.
 
 ## Contributing
 

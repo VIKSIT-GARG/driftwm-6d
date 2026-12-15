@@ -63,3 +63,20 @@ Durable resume point. Each milestone: build + tests + one local commit.
 | Process control (real) | IMPLEMENTED BUT NOT RUNTIME VERIFIED (cgroup controller, fake-fs unit test; opt-in) |
 | Gestures / overview | IMPLEMENTED BUT NOT RUNTIME VERIFIED (fixture logic tests; no host input injection) |
 | Benchmarks | IMPLEMENTED AND VERIFIED (single-sample nested numbers, honestly caveated) |
+
+## Tidal Atlas face controls
+
+The panel stores three camera centers per face. Native named bookmarks
+remain global. A jump checks the active face before sending Camera. The
+check and move are separate IPC requests, so switching faces between
+them can redirect the move.
+
+- `/usr/bin/python3 -I extras/tidal-atlas/test_panel.py -v` — 9 passed,
+  using Unix socket pairs, a simulated IPC peer and the GLib main loop.
+- `bash -n scripts/6d/setup-sandbox.sh` — exit 0. Temporary sandbox checks
+  passed for fresh install, backup, repeated upgrade, rejection of a
+  symlinked panel and refusal to replace other edited theme files.
+- Live GTK menus and the nested Wayland session still need a display
+  check. Save slot 1 on two faces at distinct positions, pan away on
+  both, revisit each slot and verify the center with `msg camera` on
+  the sandbox socket. Check move and follow with a snapped pair.

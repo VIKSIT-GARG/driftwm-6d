@@ -4,7 +4,12 @@
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
 if [ "${1:-}" = "--tidal-atlas" ]; then
-  [ "$#" -eq 1 ] || s6d_die "usage: $0 [--tidal-atlas]"
+  update_panel=false
+  if [ "$#" -eq 2 ] && [ "$2" = "--update-panel" ]; then
+    update_panel=true
+  elif [ "$#" -ne 1 ]; then
+    s6d_die "usage: $0 --tidal-atlas [--update-panel]"
+  fi
   THEME="$S6D_REPO/extras/tidal-atlas"
   FILES=(driftwm.toml atlas-panel.py tidal-atlas.glsl alacritty.toml fuzzel.ini)
   DESTINATIONS=(
@@ -17,12 +22,26 @@ if [ "${1:-}" = "--tidal-atlas" ]; then
   for i in "${!FILES[@]}"; do
     destination="$S6D_SANDBOX/${DESTINATIONS[i]}"
     if [ -e "$destination" ] || [ -L "$destination" ]; then
+      if $update_panel && [ "${FILES[i]}" = atlas-panel.py ]; then
+        [ -f "$destination" ] && [ ! -L "$destination" ] \
+          || s6d_die "expected a regular panel file: $destination"
+        continue
+      fi
       [ -f "$destination" ] && cmp -s "$THEME/${FILES[i]}" "$destination" \
         || s6d_die "existing sandbox file differs: $destination"
     fi
   done
   for i in "${!FILES[@]}"; do
     destination="$S6D_SANDBOX/${DESTINATIONS[i]}"
+    if $update_panel && [ "${FILES[i]}" = atlas-panel.py ] && [ -f "$destination" ] \
+        && ! cmp -s "$THEME/${FILES[i]}" "$destination"; then
+      backup="$(mktemp "$destination.backup.XXXXXX")"
+      cp -- "$destination" "$backup"
+      echo "6d: previous panel saved at $backup"
+      staging="$(mktemp "$destination.new.XXXXXX")"
+      install -m644 "$THEME/${FILES[i]}" "$staging"
+      mv -T -- "$staging" "$destination"
+    fi
     [ -e "$destination" ] || install -Dm644 "$THEME/${FILES[i]}" "$destination"
   done
   echo "6d: Tidal Atlas ready at $S6D_SANDBOX"

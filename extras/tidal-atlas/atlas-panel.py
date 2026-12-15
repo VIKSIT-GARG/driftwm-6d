@@ -2,10 +2,12 @@
 """Tidal Atlas face controls for the nested DriftWM sandbox."""
 
 import json
+import math
 import os
 from datetime import datetime
 from pathlib import Path
 from socket import AF_UNIX, SOCK_STREAM, socket
+from tempfile import NamedTemporaryFile
 from threading import Thread
 
 import gi
@@ -17,8 +19,6 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 
 APP_ID = "local.driftwm.AtlasPanel"
 SANDBOX = Path(__file__).resolve().parents[2]
-DRIFTWM = os.environ.get("DRIFTWM_ATLAS_BINARY", str(SANDBOX / "cargo-target/release/driftwm"))
-
 STYLE = b"""
 window { background-color: #172b32; color: #e4eeea; }
 .wordmark { color: #e4eeea; font: 600 15px "Adwaita Sans"; }
@@ -40,11 +40,80 @@ button.face.has-windows:not(.current) { color: #e4eeea; }
 
 
 def private_socket():
-    runtime = Path(os.environ["XDG_RUNTIME_DIR"]).resolve()
-    display = os.environ["WAYLAND_DISPLAY"]
-    if not runtime.is_relative_to(SANDBOX) or Path(display).name != display:
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", "")).resolve()
+    display = os.environ.get("WAYLAND_DISPLAY", "")
+    if runtime != SANDBOX / "runtime" or not display or Path(display).name != display:
         raise SystemExit("Start Tidal Atlas inside the DriftWM sandbox.")
     return runtime / "driftwm" / f"ipc-{display}.sock"
+
+
+def request(path, operation):
+    with socket(AF_UNIX, SOCK_STREAM) as connection:
+        connection.settimeout(2)
+        connection.connect(str(path))
+        connection.sendall(json.dumps(operation, allow_nan=False).encode() + b"\n")
+        with connection.makefile("rb") as stream:
+            reply = json.loads(stream.readline())
+    if "Err" in reply:
+        raise ValueError(reply["Err"])
+    return reply["Ok"]
+
+
+def position(point):
+    if not isinstance(point, list) or len(point) != 2 or not all(
+        type(n) in (float, int) and math.isfinite(n) for n in point
+    ):
+        raise ValueError("Invalid camera position")
+    return point
+
+
+def slot_file(directory, index, slot):
+    return directory / f"face-{index + 1}-slot-{slot}.json"
+
+
+def bookmark(path, directory, index, slot, save):
+    if index not in range(6) or slot not in range(1, 4):
+        raise ValueError("Invalid face or bookmark slot")
+    target = slot_file(directory, index, slot)
+    if not save:
+        point = position(json.loads(target.read_text()))
+    # The menu may have stayed open across a keyboard face switch.
+    state = request(path, "State")["State"]
+    if state.get("active_face") != index:
+        raise ValueError("Select this face before using its bookmarks")
+    if not save:
+        request(path, {"Camera": point})
+        return
+    point = position(state["camera"])
+    directory.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=directory, mode="w", delete=False) as tmp:
+        json.dump(point, tmp)
+    Path(tmp.name).replace(target)
+
+
+def face_snapshot(state):
+    return tuple(
+        (face["index"], face["label"], face["windows"], face.get("tier", ""),
+         tuple(face.get("active_on", [])))
+        for face in state.get("faces", [])
+    ), state.get("active_face")
+
+
+def face_actions(path, directory, index, active):
+    target = str(index + 1)
+    if index == active:
+        for slot in range(1, 4):
+            args = (path, directory, index, slot)
+            saved = slot_file(directory, index, slot).exists()
+            if saved:
+                yield (f"Go to bookmark {slot}", bookmark, *args, False)
+            verb = "Replace" if saved else "Save"
+            yield (f"{verb} bookmark {slot}", bookmark, *args, True)
+    else:
+        for follow, label in ((False, "Move focused window here"), (True, "Move and follow")):
+            move = {"target": target, "follow": follow}
+            yield (label, request, path, {"Face": {"MoveFocus": move}})
+        yield ("Wake face", request, path, {"Face": {"Wake": target}})
 
 
 class Panel(Gtk.Application):
@@ -52,8 +121,9 @@ class Panel(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.ipc_socket = private_socket()
         self.buttons = {}
-        self.launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.NONE)
-        self.launcher.setenv("DRIFTWM_SOCKET", str(self.ipc_socket), True)
+        self.bookmarks = SANDBOX / "state" / "atlas-bookmarks"
+        self.busy = False
+        self.notice = None
 
     def do_activate(self):
         window = Gtk.ApplicationWindow(application=self, title="Tidal Atlas")
@@ -89,6 +159,8 @@ class Panel(Gtk.Application):
         Thread(target=self.watch_faces, name="atlas-face-state", daemon=True).start()
 
     def update_clock(self):
+        if self.notice is not None:
+            return GLib.SOURCE_CONTINUE
         now = datetime.now().strftime("%a %H:%M")
         if self.clock.get_text() != now:
             self.clock.set_text(now)
@@ -105,30 +177,33 @@ class Panel(Gtk.Application):
                         state = json.loads(message).get("State")
                         if state is None:
                             continue
-                        active = state.get("active_face")
-                        faces = tuple(
-                            (face["index"], face["label"], face["windows"])
-                            for face in state.get("faces", [])
-                        )
+                        faces, active = face_snapshot(state)
                         if (faces, active) != previous:
                             previous = (faces, active)
                             GLib.idle_add(self.update_faces, faces, active)
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, KeyError, TypeError) as error:
             print(f"Tidal Atlas face panel: {error}", flush=True)
         GLib.idle_add(self.quit)
 
     def update_faces(self, faces, active):
-        for index, label, windows in faces:
+        self.active = active
+        for index in self.buttons.keys() - {face[0] for face in faces}:
+            self.buttons.pop(index).destroy()
+        for index, label, windows, tier, outputs in faces:
             button = self.buttons.get(index)
             if button is None:
                 button = Gtk.Button()
                 button.get_style_context().add_class("face")
                 button.connect("clicked", self.switch_face, index)
+                button.connect("button-press-event", self.face_menu, index)
                 self.faces.add(button)
                 self.buttons[index] = button
             button.set_label(label)
             plural = "window" if windows == 1 else "windows"
-            button.set_tooltip_text(f"{label} · {windows} {plural}")
+            visible = ", ".join(outputs) or "hidden"
+            button.set_tooltip_text(
+                f"{label} · {windows} {plural} · {tier} · {visible}\nRight-click for actions"
+            )
             style = button.get_style_context()
             for marker, applies in (("current", index == active), ("has-windows", windows > 0)):
                 if applies:
@@ -138,8 +213,58 @@ class Panel(Gtk.Application):
             button.show()
         return GLib.SOURCE_REMOVE
 
+    def run_action(self, operation, *args):
+        if self.busy:
+            return
+        self.busy = True
+
+        def worker():
+            try:
+                operation(*args)
+            except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
+                GLib.idle_add(self.finished, str(error))
+            else:
+                GLib.idle_add(self.finished, None)
+
+        Thread(target=worker, daemon=True).start()
+
+    def finished(self, error):
+        self.busy = False
+        if self.notice is not None:
+            GLib.source_remove(self.notice)
+        self.clock.set_text("Failed" if error else "Done")
+        self.clock.set_tooltip_text(error)
+        if error:
+            print(f"Tidal Atlas: {error}", flush=True)
+        self.notice = GLib.timeout_add_seconds(3, self.clear_notice)
+        return GLib.SOURCE_REMOVE
+
+    def clear_notice(self):
+        self.notice = None
+        self.clock.set_tooltip_text(None)
+        self.update_clock()
+        return GLib.SOURCE_REMOVE
+
     def switch_face(self, _button, index):
-        self.launcher.spawnv([DRIFTWM, "msg", "face", "--switch", str(index + 1)])
+        self.run_action(request, self.ipc_socket, {"Face": {"Switch": str(index + 1)}})
+
+    def face_menu(self, button, event, index):
+        if event.button != 3:
+            return False
+        menu = Gtk.Menu()
+        menu.attach_to_widget(button, None)
+
+        def add(label, operation, *args):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", lambda _: self.run_action(operation, *args))
+            menu.append(item)
+
+        for action in face_actions(self.ipc_socket, self.bookmarks, index, self.active):
+            add(*action)
+        menu.connect("selection-done", lambda widget: widget.destroy())
+        menu.show_all()
+        menu.popup_at_pointer(event)
+        return True
 
 
 if __name__ == "__main__":
